@@ -43,8 +43,11 @@
 <script>
 let data = null;
 let currentTf = 0;
+let locationXY = null;
 const charMap = {};
 const nodeLabels = {};
+const NODE_GAP = 16;
+const CLUSTER_GUTTER = 72;
 
 const dropzone = document.getElementById('dropzone');
 const fileInput = document.getElementById('file');
@@ -77,6 +80,7 @@ function loadFile(file) {
       if (!data.timeFrames || !data.characters) throw new Error('Invalid schema');
       Object.keys(charMap).forEach(k => delete charMap[k]);
       data.characters.forEach(c => charMap[c.id] = c);
+      locationXY = null;
       currentTf = 0;
       document.getElementById('title').textContent = data.meta?.title || 'Untitled';
       document.getElementById('lang').textContent = data.meta?.language ? `(${data.meta.language})` : '';
@@ -146,6 +150,354 @@ function svgEl(name, attrs) {
   return el;
 }
 
+// Node x/y in the JSON are chosen inside one time frame. The map shows every
+// place at once, so those numbers stack. Place similar location names nearer
+// together; do not invent geography the text does not support.
+let textMeasurer = null;
+
+function labelWidth(label) {
+  const text = label || '';
+  let measured = 0;
+  if (typeof document !== 'undefined' && document.createElement) {
+    try {
+      if (!textMeasurer) {
+        const canvas = document.createElement('canvas');
+        textMeasurer = canvas.getContext && canvas.getContext('2d');
+        if (textMeasurer) textMeasurer.font = '15px system-ui, sans-serif';
+      }
+      if (textMeasurer) measured = textMeasurer.measureText(text).width;
+    } catch (err) {
+      measured = 0;
+    }
+  }
+  if (!measured) {
+    for (const ch of text) measured += ch.codePointAt(0) > 255 ? 15 : 9;
+  }
+  return Math.max(110, Math.ceil(measured + 28));
+}
+
+function nameChars(value) {
+  return Array.from((value || '').trim().toLowerCase());
+}
+
+function longestCommonSubstring(a, b) {
+  let best = 0;
+  const row = Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = 0;
+    for (let j = 1; j <= b.length; j++) {
+      const saved = row[j];
+      if (a[i - 1] === b[j - 1]) {
+        row[j] = prev + 1;
+        if (row[j] > best) best = row[j];
+      } else {
+        row[j] = 0;
+      }
+      prev = saved;
+    }
+  }
+  return best;
+}
+
+function diceBigrams(a, b) {
+  if (a.length < 2 || b.length < 2) {
+    const setB = new Set(b);
+    let shared = 0;
+    a.forEach(ch => { if (setB.has(ch)) shared++; });
+    return (2 * shared) / (a.length + b.length) || 0;
+  }
+  const count = arr => {
+    const map = new Map();
+    for (let i = 0; i < arr.length - 1; i++) {
+      const gram = arr[i] + arr[i + 1];
+      map.set(gram, (map.get(gram) || 0) + 1);
+    }
+    return map;
+  };
+  const left = count(a);
+  const right = count(b);
+  let inter = 0;
+  let total = 0;
+  left.forEach(value => { total += value; });
+  right.forEach(value => { total += value; });
+  left.forEach((value, gram) => {
+    if (right.has(gram)) inter += Math.min(value, right.get(gram));
+  });
+  return (2 * inter) / total || 0;
+}
+
+function nameSimilarity(a, b) {
+  const left = nameChars(a);
+  const right = nameChars(b);
+  if (!left.length || !right.length) return 0;
+  if (a.trim().toLowerCase() === b.trim().toLowerCase()) return 1;
+  let prefix = 0;
+  while (prefix < left.length && prefix < right.length && left[prefix] === right[prefix]) prefix++;
+  const shorter = Math.min(left.length, right.length);
+  return Math.max(prefix / shorter, longestCommonSubstring(left, right) / shorter, diceBigrams(left, right));
+}
+
+function boxesOverlap(a, b) {
+  return Math.abs(a.x - b.x) < (a.w + b.w) / 2 + NODE_GAP - 0.01
+    && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + NODE_GAP - 0.01;
+}
+
+function pushApart(a, b, aFixed, bFixed) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const penX = (a.w + b.w) / 2 + NODE_GAP - Math.abs(dx);
+  const penY = (a.h + b.h) / 2 + NODE_GAP - Math.abs(dy);
+  if (penX <= 0 || penY <= 0) return false;
+  const vertical = penY < penX;
+  const sign = vertical ? (dy === 0 ? 1 : Math.sign(dy)) : (dx === 0 ? 1 : Math.sign(dx));
+  const shift = (vertical ? penY : penX) + 0.5;
+  const shareA = aFixed ? 0 : (bFixed ? 1 : 0.5);
+  const shareB = bFixed ? 0 : (aFixed ? 1 : 0.5);
+  if (vertical) {
+    a.y -= sign * shift * shareA;
+    b.y += sign * shift * shareB;
+  } else {
+    a.x -= sign * shift * shareA;
+    b.x += sign * shift * shareB;
+  }
+  return true;
+}
+
+function resolveOverlaps(movable, pinnedList, extraFixed) {
+  const fixed = new Set([...(pinnedList || []), ...(extraFixed || [])]);
+  const all = movable.concat(extraFixed || []);
+  for (let iter = 0; iter < 120; iter++) {
+    let moved = false;
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        const a = all[i];
+        const b = all[j];
+        if (fixed.has(a) && fixed.has(b)) continue;
+        if (pushApart(a, b, fixed.has(a), fixed.has(b))) moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  movable.forEach(node => {
+    if (!all.some(other => other !== node && boxesOverlap(node, other))) return;
+    const originX = node.x;
+    const originY = node.y;
+    let bestX = node.x;
+    let bestY = node.y;
+    let bestPen = overlapPenalty(node, all);
+    let found = false;
+    for (let step = 1; step <= 80 && !found; step++) {
+      const radius = step * (NODE_GAP + 10);
+      const turns = Math.max(16, Math.ceil((2 * Math.PI * radius) / 18));
+      for (let k = 0; k < turns; k++) {
+        const angle = (k / turns) * Math.PI * 2;
+        node.x = originX + Math.cos(angle) * radius;
+        node.y = originY + Math.sin(angle) * radius;
+        const pen = overlapPenalty(node, all);
+        if (pen < bestPen) { bestPen = pen; bestX = node.x; bestY = node.y; }
+        if (pen === 0) { found = true; break; }
+      }
+    }
+    node.x = bestX;
+    node.y = bestY;
+  });
+}
+
+function overlapPenalty(node, all) {
+  let pen = 0;
+  all.forEach(other => {
+    if (other === node) return;
+    const penX = (node.w + other.w) / 2 + NODE_GAP - Math.abs(node.x - other.x);
+    const penY = (node.h + other.h) / 2 + NODE_GAP - Math.abs(node.y - other.y);
+    if (penX > 0 && penY > 0) pen += penX * penY;
+  });
+  return pen;
+}
+
+function clusterByName(items) {
+  const parent = items.map((_, index) => index);
+  const find = index => {
+    let root = index;
+    while (parent[root] !== root) root = parent[root];
+    while (parent[index] !== root) {
+      const next = parent[index];
+      parent[index] = root;
+      index = next;
+    }
+    return root;
+  };
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      if (nameSimilarity(items[i].name, items[j].name) < 0.5) continue;
+      const left = find(i);
+      const right = find(j);
+      if (left !== right) parent[right] = left;
+    }
+  }
+  const groups = new Map();
+  items.forEach((item, index) => {
+    const root = find(index);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(item);
+  });
+  return [...groups.values()];
+}
+
+function pickMedoid(members) {
+  let best = members[0];
+  let bestScore = -1;
+  members.forEach(member => {
+    let score = 0;
+    members.forEach(other => {
+      score += member === other ? 1 : nameSimilarity(member.name, other.name);
+    });
+    score /= members.length;
+    const tighter = score > bestScore + 1e-9;
+    const tie = Math.abs(score - bestScore) <= 1e-9;
+    const betterTie = tie && (member.name.length < best.name.length
+      || (member.name.length === best.name.length && member.order < best.order));
+    if (tighter || betterTie) {
+      best = member;
+      bestScore = score;
+    }
+  });
+  return best;
+}
+
+function layoutCluster(members) {
+  members.forEach(member => { member.x = 0; member.y = 0; });
+  if (members.length === 1) return;
+  const medoid = pickMedoid(members);
+  const others = members.filter(member => member !== medoid).sort((a, b) => {
+    const delta = nameSimilarity(medoid.name, b.name) - nameSimilarity(medoid.name, a.name);
+    return delta || a.order - b.order;
+  });
+  others.forEach((node, index) => {
+    const sim = nameSimilarity(medoid.name, node.name);
+    const minR = (medoid.w + node.w) / 2 + NODE_GAP;
+    const radius = minR * (1 + 2.2 * (1 - sim));
+    const angle = (index / others.length) * Math.PI * 2 - Math.PI / 2;
+    node.x = Math.cos(angle) * radius;
+    node.y = Math.sin(angle) * radius;
+  });
+  const rings = new Map();
+  others.forEach(node => {
+    const key = Math.round(Math.hypot(node.x, node.y));
+    if (!rings.has(key)) rings.set(key, []);
+    rings.get(key).push(node);
+  });
+  rings.forEach(ring => {
+    if (ring.length < 2) return;
+    const radius = Math.hypot(ring[0].x, ring[0].y) || 1;
+    let need = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      need = Math.max(need, (a.w + b.w) / 2 + NODE_GAP, (a.h + b.h) / 2 + NODE_GAP);
+    }
+    const chord = 2 * radius * Math.sin(Math.PI / ring.length);
+    if (chord < need) {
+      const scale = need / (2 * Math.sin(Math.PI / ring.length)) / radius;
+      ring.forEach(node => { node.x *= scale; node.y *= scale; });
+    }
+  });
+  resolveOverlaps(members, [medoid]);
+}
+
+function clusterBounds(nodes) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  nodes.forEach(node => {
+    minX = Math.min(minX, node.x - node.w / 2);
+    maxX = Math.max(maxX, node.x + node.w / 2);
+    minY = Math.min(minY, node.y - node.h / 2);
+    maxY = Math.max(maxY, node.y + node.h / 2);
+  });
+  return { minX, minY, w: maxX - minX, h: maxY - minY };
+}
+
+function shelfPack(clusters) {
+  clusters.sort((a, b) => a.order - b.order);
+  const boxes = clusters.map(cluster => clusterBounds(cluster.nodes));
+  const maxW = Math.max(...boxes.map(box => box.w), 0);
+  const area = boxes.reduce((sum, box) => sum + box.w * box.h, 0);
+  const target = Math.max(maxW, Math.sqrt(area) * 2.4);
+  let x = 0;
+  let y = 0;
+  let rowH = 0;
+  clusters.forEach((cluster, index) => {
+    const box = boxes[index];
+    if (x > 0 && x + box.w > target) {
+      x = 0;
+      y += rowH + CLUSTER_GUTTER;
+      rowH = 0;
+    }
+    const dx = x - box.minX;
+    const dy = y - box.minY;
+    cluster.nodes.forEach(node => { node.x += dx; node.y += dy; });
+    x += box.w + CLUSTER_GUTTER;
+    rowH = Math.max(rowH, box.h);
+  });
+}
+
+function layoutLocationNodes(items) {
+  items.forEach((item, index) => { item.order = index; item.h = item.h || 44; });
+  const clusters = clusterByName(items).map(members => ({
+    nodes: members,
+    order: Math.min(...members.map(member => member.order))
+  }));
+  clusters.forEach(cluster => layoutCluster(cluster.nodes));
+  shelfPack(clusters);
+}
+
+function placeTransitNodes(nodes, edges) {
+  const byId = Object.fromEntries(nodes.map(node => [node.id, node]));
+  const transit = nodes.filter(node => node.type === 'intermediate');
+  const locations = nodes.filter(node => node.type === 'location');
+  transit.forEach(node => {
+    const neighbors = [];
+    edges.forEach(edge => {
+      if (edge.source === node.id && byId[edge.target]) neighbors.push(byId[edge.target]);
+      if (edge.target === node.id && byId[edge.source]) neighbors.push(byId[edge.source]);
+    });
+    const places = neighbors.filter(other => other.type === 'location');
+    const anchors = places.length ? places : neighbors;
+    if (anchors.length) {
+      node.x = anchors.reduce((sum, other) => sum + other.x, 0) / anchors.length;
+      node.y = anchors.reduce((sum, other) => sum + other.y, 0) / anchors.length;
+    } else if (locations.length) {
+      node.x = locations.reduce((sum, other) => sum + other.x, 0) / locations.length;
+      node.y = locations.reduce((sum, other) => sum + other.y, 0) / locations.length;
+    }
+  });
+  resolveOverlaps(transit, [], locations);
+}
+
+function ensureLocationLayout() {
+  if (locationXY) return;
+  const catalogue = Object.fromEntries((data.locations || []).map(loc => [loc.id, loc.name]));
+  const items = [];
+  const seen = new Set();
+  data.timeFrames.forEach(frame => {
+    (frame.nodes || []).forEach(node => {
+      if (node.type !== 'location' || !node.refId || seen.has(node.refId)) return;
+      seen.add(node.refId);
+      const label = node.label || catalogue[node.refId] || node.refId;
+      items.push({
+        refId: node.refId,
+        name: catalogue[node.refId] || label,
+        label,
+        w: labelWidth(label),
+        h: 44
+      });
+    });
+  });
+  layoutLocationNodes(items);
+  locationXY = Object.fromEntries(items.map(item => [item.refId, item]));
+}
+
 function shorten(x1, y1, x2, y2, trimStart, trimEnd) {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -158,49 +510,23 @@ function shorten(x1, y1, x2, y2, trimStart, trimEnd) {
 
 function renderGraph() {
   const tf = data.timeFrames[currentTf];
-  const locPos = {};
-  data.timeFrames.forEach(frame => {
-    (frame.nodes || []).forEach(n => {
-      if (n.type === 'location' && n.refId && locPos[n.refId] == null) {
-        locPos[n.refId] = { x: Number(n.x) || 0, y: Number(n.y) || 0, label: n.label || n.refId };
-      }
-    });
-  });
+  ensureLocationLayout();
 
   const nodes = [];
-  for (const [refId, info] of Object.entries(locPos)) {
+  for (const [refId, info] of Object.entries(locationXY)) {
     const inFrame = (tf.nodes || []).find(n => n.refId === refId);
     const hasEvents = !!(inFrame && inFrame.events && inFrame.events.length);
-    const id = 'L_' + refId;
-    const w = Math.max(110, info.label.length * 9);
     nodes.push({
-      id, label: info.label, type: 'location', inactive: !hasEvents,
-      x: info.x, y: info.y, w, h: 44
+      id: 'L_' + refId, label: info.label, type: 'location', inactive: !hasEvents,
+      x: info.x, y: info.y, w: info.w, h: info.h
     });
   }
   (tf.nodes || []).forEach(n => {
     if (n.type !== 'intermediate') return;
     const label = n.label || 'transit';
-    const w = Math.max(130, label.length * 9);
     nodes.push({
       id: n.id, label, type: 'intermediate', inactive: false,
-      x: Number(n.x) || 0, y: Number(n.y) || 0, w, h: 44
-    });
-  });
-
-  nodes.forEach(n => {
-    if (n.type !== 'intermediate') return;
-    nodes.forEach(other => {
-      if (other === n) return;
-      const dx = n.x - other.x;
-      const dy = n.y - other.y;
-      const gapX = (n.w + other.w) / 2 + 24;
-      const gapY = (n.h + other.h) / 2 + 24;
-      if (Math.abs(dx) >= gapX || Math.abs(dy) >= gapY) return;
-      const pushX = gapX - Math.abs(dx);
-      const pushY = gapY - Math.abs(dy);
-      if (pushY <= pushX) n.y += (dy === 0 ? -1 : Math.sign(dy)) * (pushY + 6);
-      else n.x += (dx === 0 ? 1 : Math.sign(dx)) * (pushX + 6);
+      x: 0, y: 0, w: labelWidth(label), h: 44
     });
   });
 
@@ -218,6 +544,7 @@ function renderGraph() {
     const target = remap(e.to);
     if (byId[source] && byId[target]) edges.push({ id: e.id, source, target });
   });
+  placeTransitNodes(nodes, edges);
 
   console.log('[Passage] frame', tf.label, {
     locations: nodes.filter(n => n.type === 'location').map(n => n.label + (n.inactive ? ' (faint)' : ' (active)')),
