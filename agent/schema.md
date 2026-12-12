@@ -1,4 +1,4 @@
-# BookAssist Graph Schema (v0.2)
+# Passage Graph Schema (v0.2)
 
 Compact JSON structure produced by agents from plain-text novel input.  
 Output language matches input language. All free-text fields (names, summaries, labels) stay in the source language.

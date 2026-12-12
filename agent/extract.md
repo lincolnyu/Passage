@@ -1,4 +1,4 @@
-# BookAssist Extraction Prompt (v0.2)
+# Passage Extraction Prompt (v0.2)
 
 You are an extraction agent. Your only job is to turn plain novel text into one JSON object that strictly follows the schema in `schema.md`.
 

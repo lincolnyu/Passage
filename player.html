@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>BookAssist Player</title>
+<title>Passage Player</title>
 <style>
   body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; background: #f1f5f9; }
   #dropzone { flex: 1; display: flex; align-items: center; justify-content: center; border: 3px dashed #94a3b8; margin: 16px; border-radius: 12px; color: #64748b; font-size: 1.1em; text-align: center; cursor: pointer; }
@@ -26,7 +26,7 @@
 </head>
 <body>
 <div id="dropzone">
-  Drop a BookAssist JSON file here<br>or click to browse
+  Drop a Passage JSON file here<br>or click to browse
   <input type="file" id="file" accept=".json,application/json" style="display:none">
 </div>
 
@@ -82,11 +82,11 @@ function loadFile(file) {
       document.getElementById('lang').textContent = data.meta?.language ? `(${data.meta.language})` : '';
       dropzone.style.display = 'none';
       app.style.display = 'flex';
-      console.log('[BookAssist] loaded', data.meta?.title, 'frames', data.timeFrames.length, 'locations', (data.locations || []).length);
+      console.log('[Passage] loaded', data.meta?.title, 'frames', data.timeFrames.length, 'locations', (data.locations || []).length);
       renderTimeline();
       renderGraph();
     } catch (err) {
-      console.error('[BookAssist] load failed', err);
+      console.error('[Passage] load failed', err);
       alert('Could not load JSON: ' + err.message);
     }
   };
@@ -219,7 +219,7 @@ function renderGraph() {
     if (byId[source] && byId[target]) edges.push({ id: e.id, source, target });
   });
 
-  console.log('[BookAssist] frame', tf.label, {
+  console.log('[Passage] frame', tf.label, {
     locations: nodes.filter(n => n.type === 'location').map(n => n.label + (n.inactive ? ' (faint)' : ' (active)')),
     transit: nodes.filter(n => n.type === 'intermediate').map(n => n.label),
     arrows: edges.map(e => byId[e.source].label + ' → ' + byId[e.target].label)
