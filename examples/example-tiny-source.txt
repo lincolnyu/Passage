@@ -1,0 +1,14 @@
+# Tiny worked example – source text
+
+**Title:** The Short Journey  
+**Language:** en
+
+---
+
+Alice left the village at dawn. She packed a small bag and took the northern path into the Dark Forest. While walking she heard strange noises in the trees.
+
+Later that afternoon, near a clearing in the Dark Forest, Alice met Bob. They decided to travel together toward the castle.
+
+Between the forest and the castle they were attacked by bandits. Alice and Bob fought them off at an unmarked spot on the road.
+
+By evening they reached the castle gates.

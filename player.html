@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>BookAssist Player</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; background: #f1f5f9; }
+  #dropzone { flex: 1; display: flex; align-items: center; justify-content: center; border: 3px dashed #94a3b8; margin: 16px; border-radius: 12px; color: #64748b; font-size: 1.1em; text-align: center; cursor: pointer; }
+  #dropzone.dragover { border-color: #3b82f6; background: #eff6ff; }
+  #app { display: none; flex-direction: column; height: 100vh; }
+  #header { padding: 10px 16px; background: #1e293b; color: white; display: flex; justify-content: space-between; align-items: center; }
+  #graph { flex: 1; background: #f8fafc; min-height: 0; }
+  #graph svg { width: 100%; height: 100%; display: block; }
+  #timeline { height: 72px; background: #0f172a; color: white; display: flex; align-items: center; gap: 8px; padding: 0 12px; flex-shrink: 0; }
+  #timeline-scroll { flex: 1; min-width: 0; display: flex; gap: 10px; overflow-x: auto; scroll-behavior: smooth; padding: 4px 0; }
+  .nav-btn { background: #334155; color: white; border: none; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; flex-shrink: 0; font-size: 26px; line-height: 1; }
+  .nav-btn:disabled { opacity: 0.35; cursor: default; }
+  .tf-btn { padding: 6px 14px; border: none; border-radius: 20px; background: #334155; color: white; cursor: pointer; white-space: nowrap; }
+  .tf-btn.active { background: #3b82f6; }
+  #flyout { position: absolute; right: 16px; top: 70px; width: 300px; max-height: 65vh; overflow: auto; background: white; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.18); display: none; }
+  #flyout h3 { margin: 0 0 10px; }
+  .event { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0; }
+  .chars { font-size: 0.85em; color: #64748b; margin-top: 4px; }
+  #load-another { background: #334155; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="dropzone">
+  Drop a BookAssist JSON file here<br>or click to browse
+  <input type="file" id="file" accept=".json,application/json" style="display:none">
+</div>
+
+<div id="app">
+  <div id="header">
+    <div><strong id="title"></strong> <span id="lang" style="opacity:.7"></span></div>
+    <button id="load-another">Load another</button>
+  </div>
+  <div id="graph"></div>
+  <div id="timeline"></div>
+  <div id="flyout"></div>
+</div>
+
+<script>
+let data = null;
+let currentTf = 0;
+const charMap = {};
+const nodeLabels = {};
+
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('file');
+const app = document.getElementById('app');
+
+dropzone.onclick = () => fileInput.click();
+fileInput.onchange = e => loadFile(e.target.files[0]);
+
+dropzone.ondragover = e => { e.preventDefault(); dropzone.classList.add('dragover'); };
+dropzone.ondragleave = () => dropzone.classList.remove('dragover');
+dropzone.ondrop = e => {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+};
+
+document.getElementById('load-another').onclick = () => {
+  app.style.display = 'none';
+  dropzone.style.display = 'flex';
+  document.getElementById('flyout').style.display = 'none';
+  document.getElementById('graph').innerHTML = '';
+};
+
+function loadFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      data = JSON.parse(e.target.result);
+      if (!data.timeFrames || !data.characters) throw new Error('Invalid schema');
+      Object.keys(charMap).forEach(k => delete charMap[k]);
+      data.characters.forEach(c => charMap[c.id] = c);
+      currentTf = 0;
+      document.getElementById('title').textContent = data.meta?.title || 'Untitled';
+      document.getElementById('lang').textContent = data.meta?.language ? `(${data.meta.language})` : '';
+      dropzone.style.display = 'none';
+      app.style.display = 'flex';
+      console.log('[BookAssist] loaded', data.meta?.title, 'frames', data.timeFrames.length, 'locations', (data.locations || []).length);
+      renderTimeline();
+      renderGraph();
+    } catch (err) {
+      console.error('[BookAssist] load failed', err);
+      alert('Could not load JSON: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function renderTimeline() {
+  const el = document.getElementById('timeline');
+  el.innerHTML = '';
+
+  const prev = document.createElement('button');
+  prev.className = 'nav-btn';
+  prev.type = 'button';
+  prev.textContent = '‹';
+  prev.title = 'Previous';
+  prev.setAttribute('aria-label', 'Previous time step');
+  prev.disabled = currentTf === 0;
+  prev.onclick = () => { if (currentTf > 0) { currentTf--; document.getElementById('flyout').style.display = 'none'; renderGraph(); renderTimeline(); } };
+  el.appendChild(prev);
+
+  const scroll = document.createElement('div');
+  scroll.id = 'timeline-scroll';
+  data.timeFrames.forEach((tf, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'tf-btn' + (i === currentTf ? ' active' : '');
+    btn.type = 'button';
+    btn.textContent = tf.label || `Frame ${i + 1}`;
+    btn.onclick = () => {
+      currentTf = i;
+      document.getElementById('flyout').style.display = 'none';
+      renderGraph();
+      renderTimeline();
+    };
+    scroll.appendChild(btn);
+  });
+  el.appendChild(scroll);
+
+  const next = document.createElement('button');
+  next.className = 'nav-btn';
+  next.type = 'button';
+  next.textContent = '›';
+  next.title = 'Next';
+  next.setAttribute('aria-label', 'Next time step');
+  next.disabled = currentTf === data.timeFrames.length - 1;
+  next.onclick = () => { if (currentTf < data.timeFrames.length - 1) { currentTf++; document.getElementById('flyout').style.display = 'none'; renderGraph(); renderTimeline(); } };
+  el.appendChild(next);
+
+  setTimeout(() => {
+    const active = scroll.querySelector('.tf-btn.active');
+    if (active) active.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, 30);
+}
+
+function svgEl(name, attrs) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+function shorten(x1, y1, x2, y2, trimStart, trimEnd) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const cap = len * 0.35;
+  const ts = Math.min(trimStart, cap);
+  const te = Math.min(trimEnd, cap);
+  return [x1 + dx / len * ts, y1 + dy / len * ts, x2 - dx / len * te, y2 - dy / len * te];
+}
+
+function renderGraph() {
+  const tf = data.timeFrames[currentTf];
+  const locPos = {};
+  data.timeFrames.forEach(frame => {
+    (frame.nodes || []).forEach(n => {
+      if (n.type === 'location' && n.refId && locPos[n.refId] == null) {
+        locPos[n.refId] = { x: Number(n.x) || 0, y: Number(n.y) || 0, label: n.label || n.refId };
+      }
+    });
+  });
+
+  const nodes = [];
+  for (const [refId, info] of Object.entries(locPos)) {
+    const inFrame = (tf.nodes || []).find(n => n.refId === refId);
+    const hasEvents = !!(inFrame && inFrame.events && inFrame.events.length);
+    const id = 'L_' + refId;
+    const w = Math.max(110, info.label.length * 9);
+    nodes.push({
+      id, label: info.label, type: 'location', inactive: !hasEvents,
+      x: info.x, y: info.y, w, h: 44
+    });
+  }
+  (tf.nodes || []).forEach(n => {
+    if (n.type !== 'intermediate') return;
+    const label = n.label || 'transit';
+    const w = Math.max(130, label.length * 9);
+    nodes.push({
+      id: n.id, label, type: 'intermediate', inactive: false,
+      x: Number(n.x) || 0, y: Number(n.y) || 0, w, h: 44
+    });
+  });
+
+  nodes.forEach(n => {
+    if (n.type !== 'intermediate') return;
+    nodes.forEach(other => {
+      if (other === n) return;
+      const dx = n.x - other.x;
+      const dy = n.y - other.y;
+      const gapX = (n.w + other.w) / 2 + 24;
+      const gapY = (n.h + other.h) / 2 + 24;
+      if (Math.abs(dx) >= gapX || Math.abs(dy) >= gapY) return;
+      const pushX = gapX - Math.abs(dx);
+      const pushY = gapY - Math.abs(dy);
+      if (pushY <= pushX) n.y += (dy === 0 ? -1 : Math.sign(dy)) * (pushY + 6);
+      else n.x += (dx === 0 ? 1 : Math.sign(dx)) * (pushX + 6);
+    });
+  });
+
+  const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  Object.keys(nodeLabels).forEach(k => delete nodeLabels[k]);
+  nodes.forEach(n => { nodeLabels[n.id] = n.label; });
+
+  const edges = [];
+  (tf.edges || []).forEach(e => {
+    const remap = id => {
+      const n = (tf.nodes || []).find(nn => nn.id === id);
+      return (n && n.type === 'location' && n.refId) ? 'L_' + n.refId : id;
+    };
+    const source = remap(e.from);
+    const target = remap(e.to);
+    if (byId[source] && byId[target]) edges.push({ id: e.id, source, target });
+  });
+
+  console.log('[BookAssist] frame', tf.label, {
+    locations: nodes.filter(n => n.type === 'location').map(n => n.label + (n.inactive ? ' (faint)' : ' (active)')),
+    transit: nodes.filter(n => n.type === 'intermediate').map(n => n.label),
+    arrows: edges.map(e => byId[e.source].label + ' → ' + byId[e.target].label)
+  });
+
+  const host = document.getElementById('graph');
+  host.innerHTML = '';
+  const svg = svgEl('svg', { id: 'map' });
+  host.appendChild(svg);
+
+  const pad = 80;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  nodes.forEach(n => {
+    minX = Math.min(minX, n.x - n.w / 2);
+    maxX = Math.max(maxX, n.x + n.w / 2);
+    minY = Math.min(minY, n.y - n.h / 2);
+    maxY = Math.max(maxY, n.y + n.h / 2);
+  });
+  if (!isFinite(minX)) { minX = 0; minY = 0; maxX = 100; maxY = 100; }
+  svg.setAttribute('viewBox', `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`);
+  svg.addEventListener('click', ev => { if (ev.target === svg) document.getElementById('flyout').style.display = 'none'; });
+
+  const defs = svgEl('defs', {});
+  const marker = svgEl('marker', {
+    id: 'arrowhead',
+    viewBox: '0 0 12 12',
+    refX: '10',
+    refY: '6',
+    markerWidth: '14',
+    markerHeight: '14',
+    orient: 'auto',
+    markerUnits: 'userSpaceOnUse'
+  });
+  marker.appendChild(svgEl('path', { d: 'M 0 1 L 11 6 L 0 11 Z', fill: '#1e293b' }));
+  defs.appendChild(marker);
+  svg.appendChild(defs);
+
+  edges.forEach(e => {
+    const a = byId[e.source];
+    const b = byId[e.target];
+    const [x1, y1, x2, y2] = shorten(a.x, a.y, b.x, b.y, Math.max(a.w, a.h) / 2 + 6, Math.max(b.w, b.h) / 2 + 18);
+    svg.appendChild(svgEl('line', {
+      x1, y1, x2, y2,
+      stroke: '#1e293b',
+      'stroke-width': 3,
+      'marker-end': 'url(#arrowhead)'
+    }));
+  });
+
+  nodes.forEach(n => {
+    const g = svgEl('g', { cursor: 'pointer' });
+    g.addEventListener('click', ev => { ev.stopPropagation(); showFlyout(n.id, tf); });
+    const fill = n.type === 'intermediate' ? '#f59e0b' : (n.inactive ? '#cbd5e1' : '#3b82f6');
+    const color = n.inactive && n.type !== 'intermediate' ? '#475569' : '#fff';
+    if (n.type === 'intermediate') {
+      g.appendChild(svgEl('rect', {
+        x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx: 22, fill
+      }));
+    } else {
+      g.appendChild(svgEl('rect', {
+        x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx: 10, fill,
+        opacity: n.inactive ? 0.55 : 1
+      }));
+    }
+    const text = svgEl('text', {
+      x: n.x, y: n.y, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+      fill: color, 'font-size': 15, 'font-family': 'system-ui, sans-serif'
+    });
+    text.textContent = n.label;
+    g.appendChild(text);
+    svg.appendChild(g);
+  });
+}
+
+function showFlyout(nodeId, tf) {
+  let n = (tf.nodes || []).find(x => x.id === nodeId);
+  if (!n && nodeId.startsWith('L_')) {
+    const refId = nodeId.slice(2);
+    n = (tf.nodes || []).find(x => x.refId === refId);
+  }
+  const fly = document.getElementById('flyout');
+  if (!n) {
+    fly.innerHTML = `<h3>${nodeLabels[nodeId] || nodeId}</h3><p style="color:#64748b">No events in this time frame</p>`;
+    fly.style.display = 'block';
+    return;
+  }
+  let html = `<h3>${n.label || nodeId}</h3>`;
+  const events = (n.events || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+  if (!events.length) {
+    html += '<p style="color:#64748b">No events</p>';
+  } else {
+    events.forEach(ev => {
+      const names = (ev.characterIds || []).map(cid => charMap[cid]?.name || cid).join(', ');
+      html += `<div class="event"><strong>${ev.summary || ''}</strong>`;
+      if (ev.detail) html += `<br><span style="color:#334155">${ev.detail}</span>`;
+      if (names) html += `<div class="chars">${names}</div>`;
+      if (ev.timeHint) html += `<div class="chars">${ev.timeHint}</div>`;
+      html += '</div>';
+    });
+  }
+  fly.innerHTML = html;
+  fly.style.display = 'block';
+}
+</script>
+</body>
+</html>

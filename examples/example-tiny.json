@@ -1,0 +1,230 @@
+{
+  "meta": {
+    "title": "The Short Journey (tiny example)",
+    "language": "en",
+    "sourceNote": "Synthetic miniature story for schema validation \u2013 v0.2"
+  },
+  "characters": [
+    {
+      "id": "c_alice",
+      "name": "Alice",
+      "aliases": [
+        "Ali"
+      ],
+      "image": null
+    },
+    {
+      "id": "c_bob",
+      "name": "Bob",
+      "aliases": [],
+      "image": null
+    }
+  ],
+  "locations": [
+    {
+      "id": "loc_village",
+      "name": "Village",
+      "description": "Starting settlement"
+    },
+    {
+      "id": "loc_forest",
+      "name": "Dark Forest",
+      "description": null
+    },
+    {
+      "id": "loc_castle",
+      "name": "Castle",
+      "description": "Destination"
+    }
+  ],
+  "timeFrames": [
+    {
+      "id": "tf1",
+      "label": "Morning \u2013 departure",
+      "order": 1,
+      "summary": "Alice leaves the village",
+      "nodes": [
+        {
+          "id": "n_village",
+          "type": "location",
+          "refId": "loc_village",
+          "label": "Village",
+          "x": 200,
+          "y": 500,
+          "events": [
+            {
+              "id": "e1",
+              "order": 1,
+              "summary": "Alice packs and says goodbye",
+              "detail": "She takes the northern path.",
+              "characterIds": [
+                "c_alice"
+              ],
+              "timeHint": "dawn"
+            }
+          ]
+        },
+        {
+          "id": "n_path1",
+          "type": "intermediate",
+          "refId": null,
+          "label": "Path to forest",
+          "x": 350,
+          "y": 300,
+          "events": [
+            {
+              "id": "e2",
+              "order": 1,
+              "summary": "Alice hears strange noises while walking",
+              "detail": null,
+              "characterIds": [
+                "c_alice"
+              ],
+              "timeHint": "mid-morning"
+            }
+          ]
+        },
+        {
+          "id": "n_forest",
+          "type": "location",
+          "refId": "loc_forest",
+          "label": "Dark Forest",
+          "x": 500,
+          "y": 300,
+          "events": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge1",
+          "from": "n_village",
+          "to": "n_path1"
+        },
+        {
+          "id": "edge2",
+          "from": "n_path1",
+          "to": "n_forest"
+        }
+      ]
+    },
+    {
+      "id": "tf2",
+      "label": "Afternoon \u2013 meeting",
+      "order": 2,
+      "summary": "Alice meets Bob",
+      "nodes": [
+        {
+          "id": "n_forest",
+          "type": "location",
+          "refId": "loc_forest",
+          "label": "Dark Forest",
+          "x": 500,
+          "y": 300,
+          "events": [
+            {
+              "id": "e3",
+              "order": 1,
+              "summary": "Alice meets Bob near the clearing",
+              "detail": "They decide to travel together.",
+              "characterIds": [
+                "c_alice",
+                "c_bob"
+              ],
+              "timeHint": null
+            }
+          ]
+        }
+      ],
+      "edges": []
+    },
+    {
+      "id": "tf3",
+      "label": "Afternoon \u2013 ambush",
+      "order": 3,
+      "summary": "Bandits attack",
+      "nodes": [
+        {
+          "id": "n_forest",
+          "type": "location",
+          "refId": "loc_forest",
+          "label": "Dark Forest",
+          "x": 500,
+          "y": 300,
+          "events": []
+        },
+        {
+          "id": "n_ambush",
+          "type": "intermediate",
+          "refId": null,
+          "label": "Ambush point",
+          "x": 550,
+          "y": 250,
+          "events": [
+            {
+              "id": "e4",
+              "order": 1,
+              "summary": "Bandits attack between forest and castle",
+              "detail": "Alice and Bob fight them off.",
+              "characterIds": [
+                "c_alice",
+                "c_bob"
+              ],
+              "timeHint": null
+            }
+          ]
+        },
+        {
+          "id": "n_castle",
+          "type": "location",
+          "refId": "loc_castle",
+          "label": "Castle",
+          "x": 800,
+          "y": 200,
+          "events": []
+        }
+      ],
+      "edges": [
+        {
+          "id": "edge3",
+          "from": "n_forest",
+          "to": "n_ambush"
+        },
+        {
+          "id": "edge4",
+          "from": "n_ambush",
+          "to": "n_castle"
+        }
+      ]
+    },
+    {
+      "id": "tf4",
+      "label": "Evening \u2013 arrival",
+      "order": 4,
+      "summary": "They reach the castle",
+      "nodes": [
+        {
+          "id": "n_castle",
+          "type": "location",
+          "refId": "loc_castle",
+          "label": "Castle",
+          "x": 800,
+          "y": 200,
+          "events": [
+            {
+              "id": "e5",
+              "order": 1,
+              "summary": "They reach the castle gates",
+              "detail": null,
+              "characterIds": [
+                "c_alice",
+                "c_bob"
+              ],
+              "timeHint": "evening"
+            }
+          ]
+        }
+      ],
+      "edges": []
+    }
+  ]
+}
