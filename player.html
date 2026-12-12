@@ -17,8 +17,9 @@
   .nav-btn:disabled { opacity: 0.35; cursor: default; }
   .tf-btn { padding: 6px 14px; border: none; border-radius: 20px; background: #334155; color: white; cursor: pointer; white-space: nowrap; }
   .tf-btn.active { background: #3b82f6; }
-  #flyout { position: absolute; right: 16px; top: 70px; width: 300px; max-height: 65vh; overflow: auto; background: white; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.18); display: none; }
-  #flyout h3 { margin: 0 0 10px; }
+  #flyout { position: absolute; right: 16px; top: 70px; width: 300px; max-height: 75vh; overflow: auto; display: none; flex-direction: column; gap: 12px; }
+  .flyout-card { background: white; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+  .flyout-card h3 { margin: 0 0 10px; }
   .event { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0; }
   .chars { font-size: 0.85em; color: #64748b; margin-top: 4px; }
   #load-another { background: #334155; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
@@ -67,7 +68,7 @@ dropzone.ondrop = e => {
 document.getElementById('load-another').onclick = () => {
   app.style.display = 'none';
   dropzone.style.display = 'flex';
-  document.getElementById('flyout').style.display = 'none';
+  hideFlyouts();
   document.getElementById('graph').innerHTML = '';
 };
 
@@ -108,7 +109,7 @@ function renderTimeline() {
   prev.title = 'Previous';
   prev.setAttribute('aria-label', 'Previous time step');
   prev.disabled = currentTf === 0;
-  prev.onclick = () => { if (currentTf > 0) { currentTf--; document.getElementById('flyout').style.display = 'none'; renderGraph(); renderTimeline(); } };
+  prev.onclick = () => { if (currentTf > 0) { currentTf--; hideFlyouts(); renderGraph(); renderTimeline(); } };
   el.appendChild(prev);
 
   const scroll = document.createElement('div');
@@ -120,7 +121,7 @@ function renderTimeline() {
     btn.textContent = tf.label || `Frame ${i + 1}`;
     btn.onclick = () => {
       currentTf = i;
-      document.getElementById('flyout').style.display = 'none';
+      hideFlyouts();
       renderGraph();
       renderTimeline();
     };
@@ -135,7 +136,7 @@ function renderTimeline() {
   next.title = 'Next';
   next.setAttribute('aria-label', 'Next time step');
   next.disabled = currentTf === data.timeFrames.length - 1;
-  next.onclick = () => { if (currentTf < data.timeFrames.length - 1) { currentTf++; document.getElementById('flyout').style.display = 'none'; renderGraph(); renderTimeline(); } };
+  next.onclick = () => { if (currentTf < data.timeFrames.length - 1) { currentTf++; hideFlyouts(); renderGraph(); renderTimeline(); } };
   el.appendChild(next);
 
   setTimeout(() => {
@@ -567,7 +568,7 @@ function renderGraph() {
   });
   if (!isFinite(minX)) { minX = 0; minY = 0; maxX = 100; maxY = 100; }
   svg.setAttribute('viewBox', `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`);
-  svg.addEventListener('click', ev => { if (ev.target === svg) document.getElementById('flyout').style.display = 'none'; });
+  svg.addEventListener('click', ev => { if (ev.target === svg) hideFlyouts(); });
 
   const defs = svgEl('defs', {});
   const marker = svgEl('marker', {
@@ -621,34 +622,54 @@ function renderGraph() {
   });
 }
 
-function showFlyout(nodeId, tf) {
-  let n = (tf.nodes || []).find(x => x.id === nodeId);
-  if (!n && nodeId.startsWith('L_')) {
-    const refId = nodeId.slice(2);
-    n = (tf.nodes || []).find(x => x.refId === refId);
-  }
+function hideFlyouts() {
   const fly = document.getElementById('flyout');
-  if (!n) {
-    fly.innerHTML = `<h3>${nodeLabels[nodeId] || nodeId}</h3><p style="color:#64748b">No events in this time frame</p>`;
-    fly.style.display = 'block';
-    return;
-  }
-  let html = `<h3>${n.label || nodeId}</h3>`;
+  fly.style.display = 'none';
+  fly.innerHTML = '';
+}
+
+function numberedSummary(ev, nodeIndex) {
+  const order = (ev.order == null || ev.order === '') ? nodeIndex : ev.order;
+  return `${order}. ${ev.summary || ''}`;
+}
+
+function flyoutCard(n, tf) {
+  const nodeIndex = Math.max(1, (tf.nodes || []).findIndex(x => x.id === n.id) + 1);
+  let html = `<div class="flyout-card"><h3>${n.label || n.id}</h3>`;
   const events = (n.events || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
   if (!events.length) {
     html += '<p style="color:#64748b">No events</p>';
   } else {
     events.forEach(ev => {
       const names = (ev.characterIds || []).map(cid => charMap[cid]?.name || cid).join(', ');
-      html += `<div class="event"><strong>${ev.summary || ''}</strong>`;
+      html += `<div class="event"><strong>${numberedSummary(ev, nodeIndex)}</strong>`;
       if (ev.detail) html += `<br><span style="color:#334155">${ev.detail}</span>`;
       if (names) html += `<div class="chars">${names}</div>`;
       if (ev.timeHint) html += `<div class="chars">${ev.timeHint}</div>`;
       html += '</div>';
     });
   }
-  fly.innerHTML = html;
-  fly.style.display = 'block';
+  html += '</div>';
+  return html;
+}
+
+function showFlyout(nodeId, tf) {
+  const fly = document.getElementById('flyout');
+  let nodes = [];
+  if (nodeId.startsWith('L_')) {
+    const refId = nodeId.slice(2);
+    nodes = (tf.nodes || []).filter(n => n.type === 'location' && n.refId === refId);
+  } else {
+    const n = (tf.nodes || []).find(x => x.id === nodeId);
+    if (n) nodes = [n];
+  }
+  if (!nodes.length) {
+    fly.innerHTML = `<div class="flyout-card"><h3>${nodeLabels[nodeId] || nodeId}</h3><p style="color:#64748b">No events in this time frame</p></div>`;
+    fly.style.display = 'flex';
+    return;
+  }
+  fly.innerHTML = nodes.map(n => flyoutCard(n, tf)).join('');
+  fly.style.display = 'flex';
 }
 </script>
 </body>
