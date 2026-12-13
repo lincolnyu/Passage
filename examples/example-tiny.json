@@ -2,7 +2,7 @@
   "meta": {
     "title": "The Short Journey (tiny example)",
     "language": "en",
-    "sourceNote": "Synthetic miniature story for schema validation – schema v0.2, prompt v0.3"
+    "sourceNote": "Synthetic miniature story for schema validation – schema v0.3, prompt v0.3"
   },
   "characters": [
     {
@@ -49,8 +49,6 @@
           "type": "location",
           "refId": "loc_village",
           "label": "Village",
-          "x": 200,
-          "y": 500,
           "events": [
             {
               "id": "e1",
@@ -69,8 +67,6 @@
           "type": "intermediate",
           "refId": null,
           "label": "Northern path to the forest",
-          "x": 350,
-          "y": 300,
           "events": [
             {
               "id": "e2",
@@ -89,8 +85,6 @@
           "type": "location",
           "refId": "loc_forest",
           "label": "Dark Forest",
-          "x": 500,
-          "y": 300,
           "events": []
         }
       ],
@@ -118,8 +112,6 @@
           "type": "location",
           "refId": "loc_forest",
           "label": "Dark Forest",
-          "x": 500,
-          "y": 300,
           "events": [
             {
               "id": "e3",
@@ -148,8 +140,6 @@
           "type": "location",
           "refId": "loc_forest",
           "label": "Dark Forest",
-          "x": 500,
-          "y": 300,
           "events": []
         },
         {
@@ -157,8 +147,6 @@
           "type": "intermediate",
           "refId": null,
           "label": "Road from forest to castle",
-          "x": 550,
-          "y": 250,
           "events": [
             {
               "id": "e4",
@@ -178,8 +166,6 @@
           "type": "location",
           "refId": "loc_castle",
           "label": "Castle",
-          "x": 800,
-          "y": 200,
           "events": []
         }
       ],
@@ -207,8 +193,6 @@
           "type": "location",
           "refId": "loc_castle",
           "label": "Castle",
-          "x": 800,
-          "y": 200,
           "events": [
             {
               "id": "e5",

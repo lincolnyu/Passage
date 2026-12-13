@@ -10,7 +10,7 @@ The text is written for someone who has never read the book, and stays in the sa
 
 | File | What it is |
 | --- | --- |
-| `agent/schema.md` | The JSON contract (v0.2) |
+| `agent/schema.md` | The JSON contract (v0.3) |
 | `agent/extract.md` | Instructions (v0.3) for an agent that reads the book and writes the JSON |
 | `examples/example-tiny-source.txt` | A short story used to try the pipeline |
 | `examples/example-tiny.json` | That story already turned into JSON |

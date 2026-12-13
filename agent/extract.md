@@ -1,4 +1,4 @@
-# Passage Extraction Prompt (v0.3, schema v0.2)
+# Passage Extraction Prompt (v0.3, schema v0.3)
 
 You are an extraction agent. Turn plain novel text into one JSON object that follows `schema.md`.
 
@@ -34,7 +34,6 @@ The reader has **never read the book** and may jump to any time step. Every even
 | location `name` | The text on a place node | Short, and the same every time. Write a place inside a larger place with the larger one first: "Castle – Great Hall". |
 | intermediate node `label` | The text on a transit node | Where it runs: "Road from forest to castle", not "Path". |
 | location `description` | Not shown | One short phrase, or `null`. Put context the reader needs into the first event at that place instead. |
-| node `x` / `y` | Not used | Rough values in 0–1000. The player lays out the map itself, so do not spend effort here. |
 
 Write a summary, then check it by reading it alone. If a stranger would ask "who?" or "why?", fix it.
 

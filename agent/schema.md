@@ -1,4 +1,4 @@
-# Passage Graph Schema (v0.2)
+# Passage Graph Schema (v0.3)
 
 The JSON an agent produces from a novel, and the only thing the player reads.  
 All free-text fields stay in the language of the source text. How to write those fields for a reader who has not read the book is in `extract.md`.
@@ -65,13 +65,12 @@ Each frame is one snapshot of where things happen. Sequential events in differen
   "type": "location | intermediate",
   "refId": "string | null  // points to global locations[] when type=location",
   "label": "string",
-  "x": "number  // 0–1000; the player lays out the map itself and ignores it",
-  "y": "number  // 0–1000; the player lays out the map itself and ignores it",
   "events": [ Event ]
 }
 ```
 
 - `location` nodes use a global location id as `refId`.
+- Nodes have no position. The player lays out the map itself. Older files (v0.2) may still have `x` and `y`; they are ignored.
 - `intermediate` nodes are used for **all** transit events and for mid-way encounters that have no named place.  
   Do not put events on edges.
 
