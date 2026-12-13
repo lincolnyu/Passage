@@ -2,7 +2,7 @@
   "meta": {
     "title": "The Short Journey (tiny example)",
     "language": "en",
-    "sourceNote": "Synthetic miniature story for schema validation \u2013 v0.2"
+    "sourceNote": "Synthetic miniature story for schema validation – schema v0.2, prompt v0.3"
   },
   "characters": [
     {
@@ -24,7 +24,7 @@
     {
       "id": "loc_village",
       "name": "Village",
-      "description": "Starting settlement"
+      "description": "Alice's home"
     },
     {
       "id": "loc_forest",
@@ -34,15 +34,15 @@
     {
       "id": "loc_castle",
       "name": "Castle",
-      "description": "Destination"
+      "description": "Where Alice is heading"
     }
   ],
   "timeFrames": [
     {
       "id": "tf1",
-      "label": "Morning \u2013 departure",
+      "label": "Dawn – Alice sets out",
       "order": 1,
-      "summary": "Alice leaves the village",
+      "summary": "Alice leaves her village and heads north into the Dark Forest.",
       "nodes": [
         {
           "id": "n_village",
@@ -55,12 +55,12 @@
             {
               "id": "e1",
               "order": 1,
-              "summary": "Alice packs and says goodbye",
-              "detail": "She takes the northern path.",
+              "summary": "Alice sets out alone from her village",
+              "detail": "She packs a small bag and takes the northern path toward the Dark Forest.",
               "characterIds": [
                 "c_alice"
               ],
-              "timeHint": "dawn"
+              "timeHint": "Dawn"
             }
           ]
         },
@@ -68,19 +68,19 @@
           "id": "n_path1",
           "type": "intermediate",
           "refId": null,
-          "label": "Path to forest",
+          "label": "Northern path to the forest",
           "x": 350,
           "y": 300,
           "events": [
             {
               "id": "e2",
-              "order": 1,
-              "summary": "Alice hears strange noises while walking",
-              "detail": null,
+              "order": 2,
+              "summary": "Alice hears strange noises on the path",
+              "detail": "While walking north toward the Dark Forest, she hears strange noises coming from the trees.",
               "characterIds": [
                 "c_alice"
               ],
-              "timeHint": "mid-morning"
+              "timeHint": "Later that morning"
             }
           ]
         },
@@ -109,9 +109,9 @@
     },
     {
       "id": "tf2",
-      "label": "Afternoon \u2013 meeting",
+      "label": "Afternoon – Alice meets Bob",
       "order": 2,
-      "summary": "Alice meets Bob",
+      "summary": "In the Dark Forest, Alice gains a travelling companion.",
       "nodes": [
         {
           "id": "n_forest",
@@ -124,13 +124,13 @@
             {
               "id": "e3",
               "order": 1,
-              "summary": "Alice meets Bob near the clearing",
-              "detail": "They decide to travel together.",
+              "summary": "Alice meets Bob in a forest clearing",
+              "detail": "Bob appears here for the first time. He and Alice agree to travel on to the castle together.",
               "characterIds": [
                 "c_alice",
                 "c_bob"
               ],
-              "timeHint": null
+              "timeHint": "Afternoon of the same day"
             }
           ]
         }
@@ -139,9 +139,9 @@
     },
     {
       "id": "tf3",
-      "label": "Afternoon \u2013 ambush",
+      "label": "Afternoon – bandit ambush",
       "order": 3,
-      "summary": "Bandits attack",
+      "summary": "On the road to the castle, Alice and Bob are attacked.",
       "nodes": [
         {
           "id": "n_forest",
@@ -156,20 +156,20 @@
           "id": "n_ambush",
           "type": "intermediate",
           "refId": null,
-          "label": "Ambush point",
+          "label": "Road from forest to castle",
           "x": 550,
           "y": 250,
           "events": [
             {
               "id": "e4",
               "order": 1,
-              "summary": "Bandits attack between forest and castle",
-              "detail": "Alice and Bob fight them off.",
+              "summary": "Bandits ambush Alice and Bob on the road",
+              "detail": "At an unmarked spot between the Dark Forest and the castle, bandits attack. Alice and Bob fight them off and keep going.",
               "characterIds": [
                 "c_alice",
                 "c_bob"
               ],
-              "timeHint": null
+              "timeHint": "Later that afternoon"
             }
           ]
         },
@@ -198,9 +198,9 @@
     },
     {
       "id": "tf4",
-      "label": "Evening \u2013 arrival",
+      "label": "Evening – the castle gates",
       "order": 4,
-      "summary": "They reach the castle",
+      "summary": "Alice and Bob reach the castle.",
       "nodes": [
         {
           "id": "n_castle",
@@ -213,13 +213,13 @@
             {
               "id": "e5",
               "order": 1,
-              "summary": "They reach the castle gates",
-              "detail": null,
+              "summary": "Alice and Bob reach the castle gates",
+              "detail": "After fighting off the bandits on the road, they arrive at the castle they set out for together.",
               "characterIds": [
                 "c_alice",
                 "c_bob"
               ],
-              "timeHint": "evening"
+              "timeHint": "Evening of the same day"
             }
           ]
         }

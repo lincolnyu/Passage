@@ -1,7 +1,7 @@
 # Passage Graph Schema (v0.2)
 
-Compact JSON structure produced by agents from plain-text novel input.  
-Output language matches input language. All free-text fields (names, summaries, labels) stay in the source language.
+The JSON an agent produces from a novel, and the only thing the player reads.  
+All free-text fields stay in the language of the source text. How to write those fields for a reader who has not read the book is in `extract.md`.
 
 ## Top-level object
 
@@ -31,27 +31,27 @@ Output language matches input language. All free-text fields (names, summaries, 
 
 ## Location
 
-Static catalogue of places (relative layout is per time frame).
+Static catalogue of places.
 
 ```json
 {
   "id": "string",
   "name": "string",
-  "description": "string | null"
+  "description": "string | null  // not shown by the player"
 }
 ```
 
 ## TimeFrame
 
-One slice of the story (playable on the bottom timeline).  
-Prefer splitting sequential events into successive time frames so each frame is a coherent spatial snapshot.
+One step of the story, shown as one button on the timeline.  
+Each frame is one snapshot of where things happen. Sequential events in different places go in successive frames.
 
 ```json
 {
   "id": "string",
-  "label": "string  // e.g. 'Day 1', 'Chapter 3', 'Year 3'",
+  "label": "string  // timeline button text, e.g. 'Day 2 – the ambush'",
   "order": "number",
-  "summary": "string | null",
+  "summary": "string | null  // one sentence; shown as the timeline tooltip",
   "nodes": [ Node ],
   "edges": [ Edge ]
 }
@@ -65,8 +65,8 @@ Prefer splitting sequential events into successive time frames so each frame is 
   "type": "location | intermediate",
   "refId": "string | null  // points to global locations[] when type=location",
   "label": "string",
-  "x": "number  // relative position 0–1000",
-  "y": "number  // relative position 0–1000",
+  "x": "number  // 0–1000; the player lays out the map itself and ignores it",
+  "y": "number  // 0–1000; the player lays out the map itself and ignores it",
   "events": [ Event ]
 }
 ```
@@ -93,29 +93,21 @@ They carry **no events**. Multiple edges between the same pair are avoided; use 
 ```json
 {
   "id": "string",
-  "order": "number  // chronological order inside the time frame (1, 2, 3…)",
-  "summary": "string  // short, in source language",
-  "detail": "string | null",
+  "order": "number  // 1, 2, 3… in time order across the whole frame",
+  "summary": "string  // headline: who does what",
+  "detail": "string | null  // context, motivation, consequence",
   "characterIds": ["string"],
-  "timeHint": "string | null"
+  "timeHint": "string | null  // relative time, e.g. 'the next morning'"
 }
 ```
 
 Many-to-many: an event lists the characters involved.  
 `order` lets the player show sequence even when several events share a frame.
 
-## Positioning rules (for the agent)
-
-- Relative only. Do not invent real geography.
-- If the text says “A is north of B”, place A above B.
-- Otherwise spread nodes so they do not heavily overlap.
-- Intermediate nodes sit roughly between the two related locations.
-
 ## Hard modelling rules
 
-- Prefer finer time frames over packing sequential events into one frame.
-- All transit / on-the-way events live on `intermediate` nodes, never on edges.
-- Avoid multiple edges between the same pair of nodes; introduce an intermediate node instead.
+- All transit and on-the-way events live on `intermediate` nodes, never on edges.
+- Do not put more than one edge between the same pair of nodes; add an intermediate node instead.
 - Character images are optional and only used when the user supplies them.
 
 ## Minimal validation notes

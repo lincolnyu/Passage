@@ -2,16 +2,16 @@
 
 Turn a novel into a map you can step through in time.
 
-Each time step shows the places in the story. Places stay in the same relative positions. Places with nothing happening are faded. Events sit on a place. Travel that happens between places sits on an in-between node, linked by straight arrows. Click a place to read the events and the people involved.
+Each time step shows the places in the story. Places stay in the same position in every step, and places with similar names sit together. Places with nothing happening are faded. Events sit on a place. Travel that happens between places sits on an in-between node, linked by straight arrows. Click a place to read the events and the people involved.
 
-The text you get back stays in the same language as the book.
+The text is written for someone who has never read the book, and stays in the same language as the book.
 
 ## Files
 
 | File | What it is |
 | --- | --- |
 | `agent/schema.md` | The JSON contract (v0.2) |
-| `agent/extract.md` | Instructions for an agent that reads the book and writes the JSON |
+| `agent/extract.md` | Instructions (v0.3) for an agent that reads the book and writes the JSON |
 | `examples/example-tiny-source.txt` | A short story used to try the pipeline |
 | `examples/example-tiny.json` | That story already turned into JSON |
 | `player.html` | The player. It only reads JSON. It is not generated per book. |
@@ -32,13 +32,14 @@ Give an agent three things:
 
 1. `agent/schema.md`
 2. `agent/extract.md`
-3. The novel as plain text, plus a detail level: `coarse`, `normal`, `fine`, or `very-fine`
+3. The novel as plain text, plus a detail level: `coarse`, `normal`, `fine`, or `very-fine`. The level sets how many story beats are captured, from turning points only (`coarse`) to every beat (`very-fine`). Each event reads the same way at every level: a headline plus a few sentences of context.
 
-The agent should return one JSON object and nothing else. For a long book, extract in chunks and merge, reusing the same character and location ids.
+The agent should return one JSON object and nothing else. For a long book, extract in chunks and merge, reusing the same character and location ids. With each chunk, pass the JSON so far, which characters have already been introduced, and a short story so far.
 
-Modelling rules the agent must follow:
+Main rules the agent follows (details in `agent/extract.md`):
 
-- Split events that happen one after another into separate time steps.
+- Write so a stranger can follow: name people, introduce each character when they first appear, and say why things happen.
+- Use only the text read so far. No outside knowledge of the book and no hints of what comes later.
+- Split events that happen one after another in different places into separate time steps.
 - Put travel and on-the-way events on intermediate nodes, not on the arrows.
 - Do not draw more than one arrow between the same pair. Add an intermediate node instead.
-- Positions are relative (`x` and `y` from 0 to 1000), not real geography, unless the text states a direction.
