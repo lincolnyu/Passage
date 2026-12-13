@@ -22,7 +22,8 @@ The text is written for someone who has never read the book, and stays in the sa
 2. Drop a JSON file onto the page, or click and choose one. Start with `examples/example-tiny.json`.
 3. Change time with the timeline, the ‹ › buttons, or the arrow keys. The timeline runs down the left on a wide screen and along the bottom on a tall one (a phone).
 4. Each time step zooms to fit the places where something happens and opens the place with the first event. The open place is pink.
-5. Click any place or transit node to open its events. Drag to pan. Scroll or pinch to zoom. The ⤢ button (or `0`) fits the active places again, and `Esc` closes the panel.
+5. The event you are reading is shaded pink in the panel. Its ‹ › buttons (or `,` and `.`) go to the previous or next event in story order, moving to the right place and on into the next time step.
+6. Click any place or transit node to open its events; its first event becomes the one you are reading. Drag to pan. Scroll or pinch to zoom. The ⤢ button (or `0`) fits the active places again, and `Esc` closes the panel.
 
 No install and no build. The page is one file.
 
