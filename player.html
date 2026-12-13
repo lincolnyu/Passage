@@ -2,27 +2,66 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Passage Player</title>
 <style>
-  body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; background: #f1f5f9; }
+  :root { --sel: #db2777; --sel-ring: #f9a8d4; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: #f1f5f9; overflow: hidden; }
   #dropzone { flex: 1; display: flex; align-items: center; justify-content: center; border: 3px dashed #94a3b8; margin: 16px; border-radius: 12px; color: #64748b; font-size: 1.1em; text-align: center; cursor: pointer; }
   #dropzone.dragover { border-color: #3b82f6; background: #eff6ff; }
-  #app { display: none; flex-direction: column; height: 100vh; }
-  #header { padding: 10px 16px; background: #1e293b; color: white; display: flex; justify-content: space-between; align-items: center; }
-  #graph { flex: 1; background: #f8fafc; min-height: 0; }
-  #graph svg { width: 100%; height: 100%; display: block; }
+  #app { display: none; flex-direction: column; height: 100%; min-height: 0; }
+  #header { padding: 10px 16px; background: #1e293b; color: white; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-shrink: 0; }
+  #header > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #main { flex: 1; min-height: 0; display: flex; flex-direction: column-reverse; }
+  #stage { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+  #graph { position: absolute; inset: 0; background: #f8fafc; }
+  #graph svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+  #graph svg.panning { cursor: grabbing; }
+
+  /* Timeline: bottom strip on portrait screens. */
   #timeline { height: 72px; background: #0f172a; color: white; display: flex; align-items: center; gap: 8px; padding: 0 12px; flex-shrink: 0; }
-  #timeline-scroll { flex: 1; min-width: 0; display: flex; gap: 10px; overflow-x: auto; scroll-behavior: smooth; padding: 4px 0; }
+  #timeline-scroll { flex: 1; min-width: 0; display: flex; gap: 10px; overflow-x: auto; padding: 4px 0; scrollbar-width: thin; }
   .nav-btn { background: #334155; color: white; border: none; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; flex-shrink: 0; font-size: 26px; line-height: 1; }
   .nav-btn:disabled { opacity: 0.35; cursor: default; }
-  .tf-btn { padding: 6px 14px; border: none; border-radius: 20px; background: #334155; color: white; cursor: pointer; white-space: nowrap; }
+  .tf-btn { padding: 6px 14px; border: none; border-radius: 20px; background: #334155; color: white; cursor: pointer; white-space: nowrap; font: inherit; font-size: 14px; }
+  .tf-btn .tf-num { opacity: .6; margin-right: 6px; font-variant-numeric: tabular-nums; }
   .tf-btn.active { background: #3b82f6; }
-  #flyout { position: absolute; right: 16px; top: 70px; width: 300px; max-height: 75vh; overflow: auto; display: none; flex-direction: column; gap: 12px; }
-  .flyout-card { background: white; border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
-  .flyout-card h3 { margin: 0 0 10px; }
+
+  /* Landscape (computer, tablet sideways): timeline runs down the left. */
+  @media (min-aspect-ratio: 1/1) {
+    #main { flex-direction: row; }
+    #timeline { width: 230px; height: auto; flex-direction: column; padding: 10px 8px; }
+    #timeline-scroll { flex-direction: column; overflow-x: hidden; overflow-y: auto; width: 100%; min-height: 0; padding: 0 2px; gap: 6px; }
+    .nav-btn { transform: rotate(90deg); }
+    .tf-btn { white-space: normal; text-align: left; border-radius: 10px; padding: 8px 10px; flex-shrink: 0; line-height: 1.3; }
+  }
+
+  #flyout { position: absolute; right: 16px; top: 16px; width: 320px; max-height: calc(100% - 32px); overflow: auto; display: none; flex-direction: column; gap: 12px; z-index: 2; }
+  @media not (min-aspect-ratio: 1/1) {
+    #flyout { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 45%; }
+  }
+  .flyout-card { position: relative; background: white; border: 1px solid #cbd5e1; border-top: 4px solid var(--sel); border-radius: 8px; padding: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+  .flyout-card h3 { margin: 0 28px 10px 0; }
+  .flyout-close { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border: none; border-radius: 50%; background: #f1f5f9; color: #475569; cursor: pointer; font-size: 18px; line-height: 1; }
   .event { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #e2e8f0; }
+  .event:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: none; }
   .chars { font-size: 0.85em; color: #64748b; margin-top: 4px; }
-  #load-another { background: #334155; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+  #load-another { background: #334155; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; flex-shrink: 0; }
+
+  #zoom-controls { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; z-index: 1; }
+  @media not (min-aspect-ratio: 1/1) {
+    #zoom-controls { left: auto; right: 12px; top: 12px; bottom: auto; }
+  }
+  #zoom-controls button { width: 36px; height: 36px; border: 1px solid #cbd5e1; border-radius: 8px; background: white; color: #1e293b; cursor: pointer; font-size: 18px; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+  #zoom-controls button:hover { background: #f1f5f9; }
+
+  .node rect.ring { fill: none; stroke: var(--sel-ring); stroke-width: 6; display: none; }
+  .node.selected rect.ring { display: block; }
+  .node.selected rect.body { fill: var(--sel); opacity: 1; }
+  .node.selected text { fill: #fff; font-weight: 600; }
+  .node:hover rect.body { filter: brightness(1.08); }
 </style>
 </head>
 <body>
@@ -36,26 +75,37 @@
     <div><strong id="title"></strong> <span id="lang" style="opacity:.7"></span></div>
     <button id="load-another">Load another</button>
   </div>
-  <div id="graph"></div>
-  <div id="timeline"></div>
-  <div id="flyout"></div>
+  <div id="main">
+    <div id="timeline"></div>
+    <div id="stage">
+      <div id="graph"></div>
+      <div id="zoom-controls">
+        <button type="button" id="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out">−</button>
+        <button type="button" id="zoom-fit" title="Fit active places" aria-label="Fit active places">⤢</button>
+      </div>
+      <div id="flyout"></div>
+    </div>
+  </div>
 </div>
-
 <script>
 let data = null;
 let currentTf = 0;
 let locationXY = null;
+let selectedNodeId = null;
+let frameNodes = [];
 const charMap = {};
 const nodeLabels = {};
 const NODE_GAP = 16;
 const CLUSTER_GUTTER = 72;
+const landscapeQuery = window.matchMedia('(min-aspect-ratio: 1/1)');
 
 const dropzone = document.getElementById('dropzone');
 const fileInput = document.getElementById('file');
 const app = document.getElementById('app');
 
 dropzone.onclick = () => fileInput.click();
-fileInput.onchange = e => loadFile(e.target.files[0]);
+fileInput.onchange = e => { loadFile(e.target.files[0]); fileInput.value = ''; };
 
 dropzone.ondragover = e => { e.preventDefault(); dropzone.classList.add('dragover'); };
 dropzone.ondragleave = () => dropzone.classList.remove('dragover');
@@ -70,7 +120,18 @@ document.getElementById('load-another').onclick = () => {
   dropzone.style.display = 'flex';
   hideFlyouts();
   document.getElementById('graph').innerHTML = '';
+  data = null;
 };
+
+document.addEventListener('keydown', e => {
+  if (!data || e.target.closest('input, textarea')) return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); goToFrame(currentTf + 1); }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); goToFrame(currentTf - 1); }
+  else if (e.key === 'Escape') hideFlyouts();
+  else if (e.key === '+' || e.key === '=') zoomBy(1.25);
+  else if (e.key === '-' || e.key === '_') zoomBy(0.8);
+  else if (e.key === '0' || e.key === 'f') fitActive(true);
+});
 
 function loadFile(file) {
   if (!file) return;
@@ -83,13 +144,14 @@ function loadFile(file) {
       data.characters.forEach(c => charMap[c.id] = c);
       locationXY = null;
       currentTf = 0;
+      view = null;
       document.getElementById('title').textContent = data.meta?.title || 'Untitled';
       document.getElementById('lang').textContent = data.meta?.language ? `(${data.meta.language})` : '';
       dropzone.style.display = 'none';
       app.style.display = 'flex';
       console.log('[Passage] loaded', data.meta?.title, 'frames', data.timeFrames.length, 'locations', (data.locations || []).length);
       renderTimeline();
-      renderGraph();
+      showFrame(false);
     } catch (err) {
       console.error('[Passage] load failed', err);
       alert('Could not load JSON: ' + err.message);
@@ -98,52 +160,94 @@ function loadFile(file) {
   reader.readAsText(file);
 }
 
+function goToFrame(i) {
+  if (!data || i < 0 || i >= data.timeFrames.length || i === currentTf) return;
+  currentTf = i;
+  updateTimeline();
+  showFrame(true);
+}
+
+// Draw the frame, frame the active places, and open the node with the first event.
+function showFrame(animate) {
+  hideFlyouts();
+  renderGraph();
+  const first = firstEventNodeId(data.timeFrames[currentTf]);
+  if (first) openFlyout(first);
+  fitActive(animate);
+}
+
 function renderTimeline() {
   const el = document.getElementById('timeline');
   el.innerHTML = '';
 
   const prev = document.createElement('button');
   prev.className = 'nav-btn';
+  prev.id = 'tf-prev';
   prev.type = 'button';
   prev.textContent = '‹';
-  prev.title = 'Previous';
+  prev.title = 'Previous (←)';
   prev.setAttribute('aria-label', 'Previous time step');
-  prev.disabled = currentTf === 0;
-  prev.onclick = () => { if (currentTf > 0) { currentTf--; hideFlyouts(); renderGraph(); renderTimeline(); } };
+  prev.onclick = () => goToFrame(currentTf - 1);
   el.appendChild(prev);
 
   const scroll = document.createElement('div');
   scroll.id = 'timeline-scroll';
   data.timeFrames.forEach((tf, i) => {
     const btn = document.createElement('button');
-    btn.className = 'tf-btn' + (i === currentTf ? ' active' : '');
+    btn.className = 'tf-btn';
     btn.type = 'button';
-    btn.textContent = tf.label || `Frame ${i + 1}`;
-    btn.onclick = () => {
-      currentTf = i;
-      hideFlyouts();
-      renderGraph();
-      renderTimeline();
-    };
+    const num = document.createElement('span');
+    num.className = 'tf-num';
+    num.textContent = i + 1;
+    btn.appendChild(num);
+    btn.appendChild(document.createTextNode(tf.label || `Frame ${i + 1}`));
+    if (tf.summary) btn.title = tf.summary;
+    btn.onclick = () => goToFrame(i);
     scroll.appendChild(btn);
   });
   el.appendChild(scroll);
 
   const next = document.createElement('button');
   next.className = 'nav-btn';
+  next.id = 'tf-next';
   next.type = 'button';
   next.textContent = '›';
-  next.title = 'Next';
+  next.title = 'Next (→)';
   next.setAttribute('aria-label', 'Next time step');
-  next.disabled = currentTf === data.timeFrames.length - 1;
-  next.onclick = () => { if (currentTf < data.timeFrames.length - 1) { currentTf++; hideFlyouts(); renderGraph(); renderTimeline(); } };
+  next.onclick = () => goToFrame(currentTf + 1);
   el.appendChild(next);
 
-  setTimeout(() => {
-    const active = scroll.querySelector('.tf-btn.active');
-    if (active) active.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-  }, 30);
+  updateTimeline(false);
 }
+
+function updateTimeline(smooth = true) {
+  document.getElementById('tf-prev').disabled = currentTf === 0;
+  document.getElementById('tf-next').disabled = currentTf === data.timeFrames.length - 1;
+  const scroll = document.getElementById('timeline-scroll');
+  [...scroll.children].forEach((btn, i) => {
+    btn.classList.toggle('active', i === currentTf);
+    if (i === currentTf) btn.setAttribute('aria-current', 'step'); else btn.removeAttribute('aria-current');
+  });
+  requestAnimationFrame(() => centerActiveStep(smooth));
+}
+
+function centerActiveStep(smooth) {
+  const scroll = document.getElementById('timeline-scroll');
+  const active = scroll && scroll.children[currentTf];
+  if (!active) return;
+  const vertical = landscapeQuery.matches;
+  const behavior = smooth ? 'smooth' : 'auto';
+  if (vertical) {
+    scroll.scrollTo({ top: active.offsetTop - scroll.offsetTop - (scroll.clientHeight - active.offsetHeight) / 2, behavior });
+  } else {
+    scroll.scrollTo({ left: active.offsetLeft - scroll.offsetLeft - (scroll.clientWidth - active.offsetWidth) / 2, behavior });
+  }
+}
+
+landscapeQuery.addEventListener('change', () => {
+  if (!data) return;
+  requestAnimationFrame(() => { centerActiveStep(false); fitActive(false); });
+});
 
 function svgEl(name, attrs) {
   const el = document.createElementNS('http://www.w3.org/2000/svg', name);
@@ -509,14 +613,41 @@ function shorten(x1, y1, x2, y2, trimStart, trimEnd) {
   return [x1 + dx / len * ts, y1 + dy / len * ts, x2 - dx / len * te, y2 - dy / len * te];
 }
 
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function displayId(node) {
+  if (node.type === 'location') return node.refId ? 'L_' + node.refId : null;
+  return node.type === 'intermediate' ? node.id : null;
+}
+
+// The node holding the earliest event in the frame (lowest order, then listing order).
+function firstEventNodeId(tf) {
+  let best = null;
+  (tf.nodes || []).forEach((node, nodeIndex) => {
+    const id = displayId(node);
+    if (!id || !(id in nodeLabels)) return;
+    (node.events || []).forEach((ev, evIndex) => {
+      const order = Number.isFinite(Number(ev.order)) && ev.order !== null && ev.order !== '' ? Number(ev.order) : Infinity;
+      const key = [order, nodeIndex, evIndex];
+      if (!best || key[0] < best.key[0] || (key[0] === best.key[0] && (key[1] < best.key[1] || (key[1] === best.key[1] && key[2] < best.key[2])))) {
+        best = { key, id };
+      }
+    });
+  });
+  return best ? best.id : null;
+}
+
 function renderGraph() {
   const tf = data.timeFrames[currentTf];
   ensureLocationLayout();
 
   const nodes = [];
   for (const [refId, info] of Object.entries(locationXY)) {
-    const inFrame = (tf.nodes || []).find(n => n.refId === refId);
-    const hasEvents = !!(inFrame && inFrame.events && inFrame.events.length);
+    const inFrame = (tf.nodes || []).filter(n => n.type === 'location' && n.refId === refId);
+    const hasEvents = inFrame.some(n => n.events && n.events.length);
     nodes.push({
       id: 'L_' + refId, label: info.label, type: 'location', inactive: !hasEvents,
       x: info.x, y: info.y, w: info.w, h: info.h
@@ -546,6 +677,7 @@ function renderGraph() {
     if (byId[source] && byId[target]) edges.push({ id: e.id, source, target });
   });
   placeTransitNodes(nodes, edges);
+  frameNodes = nodes;
 
   console.log('[Passage] frame', tf.label, {
     locations: nodes.filter(n => n.type === 'location').map(n => n.label + (n.inactive ? ' (faint)' : ' (active)')),
@@ -557,18 +689,7 @@ function renderGraph() {
   host.innerHTML = '';
   const svg = svgEl('svg', { id: 'map' });
   host.appendChild(svg);
-
-  const pad = 80;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  nodes.forEach(n => {
-    minX = Math.min(minX, n.x - n.w / 2);
-    maxX = Math.max(maxX, n.x + n.w / 2);
-    minY = Math.min(minY, n.y - n.h / 2);
-    maxY = Math.max(maxY, n.y + n.h / 2);
-  });
-  if (!isFinite(minX)) { minX = 0; minY = 0; maxX = 100; maxY = 100; }
-  svg.setAttribute('viewBox', `${minX - pad} ${minY - pad} ${maxX - minX + pad * 2} ${maxY - minY + pad * 2}`);
-  svg.addEventListener('click', ev => { if (ev.target === svg) hideFlyouts(); });
+  attachPanZoom(svg);
 
   const defs = svgEl('defs', {});
   const marker = svgEl('marker', {
@@ -598,20 +719,18 @@ function renderGraph() {
   });
 
   nodes.forEach(n => {
-    const g = svgEl('g', { cursor: 'pointer' });
-    g.addEventListener('click', ev => { ev.stopPropagation(); showFlyout(n.id, tf); });
+    const g = svgEl('g', { class: 'node', 'data-id': n.id, cursor: 'pointer' });
+    g.addEventListener('click', ev => { ev.stopPropagation(); openFlyout(n.id, true); });
     const fill = n.type === 'intermediate' ? '#f59e0b' : (n.inactive ? '#cbd5e1' : '#3b82f6');
     const color = n.inactive && n.type !== 'intermediate' ? '#475569' : '#fff';
-    if (n.type === 'intermediate') {
-      g.appendChild(svgEl('rect', {
-        x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx: 22, fill
-      }));
-    } else {
-      g.appendChild(svgEl('rect', {
-        x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx: 10, fill,
-        opacity: n.inactive ? 0.55 : 1
-      }));
-    }
+    const rx = n.type === 'intermediate' ? 22 : 10;
+    g.appendChild(svgEl('rect', {
+      class: 'ring', x: n.x - n.w / 2 - 5, y: n.y - n.h / 2 - 5, width: n.w + 10, height: n.h + 10, rx: rx + 5
+    }));
+    g.appendChild(svgEl('rect', {
+      class: 'body', x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx, fill,
+      opacity: n.inactive ? 0.55 : 1
+    }));
     const text = svgEl('text', {
       x: n.x, y: n.y, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
       fill: color, 'font-size': 15, 'font-family': 'system-ui, sans-serif'
@@ -620,22 +739,268 @@ function renderGraph() {
     g.appendChild(text);
     svg.appendChild(g);
   });
+
+  applyView();
+}
+
+// ---------- Pan and zoom ----------
+// view.x / view.y: world point at the top-left of the map; view.s: screen pixels per world unit.
+let view = null;
+let viewAnim = 0;
+const FIT_MARGIN = 40;
+const MAX_FIT_SCALE = 1.6;
+const MAX_SCALE = 6;
+
+function graphSize() {
+  const host = document.getElementById('graph');
+  return { w: host.clientWidth, h: host.clientHeight };
+}
+
+function boundsOf(nodes) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  nodes.forEach(n => {
+    minX = Math.min(minX, n.x - n.w / 2);
+    maxX = Math.max(maxX, n.x + n.w / 2);
+    minY = Math.min(minY, n.y - n.h / 2);
+    maxY = Math.max(maxY, n.y + n.h / 2);
+  });
+  if (!isFinite(minX)) return { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+  return { minX, minY, maxX, maxY };
+}
+
+// Screen area not covered by the flyout.
+function openArea() {
+  const { w, h } = graphSize();
+  const area = { left: 0, top: 0, right: w, bottom: h };
+  const fly = document.getElementById('flyout');
+  if (fly.style.display !== 'none' && fly.offsetWidth) {
+    if (landscapeQuery.matches) area.right = Math.max(w * 0.4, fly.offsetLeft - 8);
+    else area.bottom = Math.max(h * 0.35, fly.offsetTop - 8);
+  }
+  return area;
+}
+
+function minScale() {
+  const { w, h } = graphSize();
+  const b = boundsOf(frameNodes);
+  return Math.min(0.5, 0.5 * Math.min(w / (b.maxX - b.minX + 1), h / (b.maxY - b.minY + 1)));
+}
+
+function clampScale(s) {
+  return Math.max(minScale(), Math.min(MAX_SCALE, s));
+}
+
+function fitView(nodes) {
+  const area = openArea();
+  const b = boundsOf(nodes);
+  const aw = Math.max(40, area.right - area.left - FIT_MARGIN * 2);
+  const ah = Math.max(40, area.bottom - area.top - FIT_MARGIN * 2);
+  const s = Math.min(MAX_FIT_SCALE, aw / (b.maxX - b.minX || 1), ah / (b.maxY - b.minY || 1));
+  const cx = (b.minX + b.maxX) / 2;
+  const cy = (b.minY + b.maxY) / 2;
+  return {
+    x: cx - (area.left + area.right) / 2 / s,
+    y: cy - (area.top + area.bottom) / 2 / s,
+    s
+  };
+}
+
+function applyView() {
+  const svg = document.getElementById('map');
+  const { w, h } = graphSize();
+  if (!svg || !w || !h) return;
+  if (!view) view = fitView(frameNodes);
+  svg.setAttribute('viewBox', `${view.x} ${view.y} ${w / view.s} ${h / view.s}`);
+}
+
+function stopAnim() {
+  if (viewAnim) cancelAnimationFrame(viewAnim);
+  viewAnim = 0;
+}
+
+function animateTo(target, duration = 500) {
+  stopAnim();
+  const { w, h } = graphSize();
+  if (!view || !w || !h || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    view = target;
+    applyView();
+    return;
+  }
+  // Interpolate the view centre and the log of the scale so zooming feels even.
+  const from = { cx: view.x + w / 2 / view.s, cy: view.y + h / 2 / view.s, ls: Math.log(view.s) };
+  const to = { cx: target.x + w / 2 / target.s, cy: target.y + h / 2 / target.s, ls: Math.log(target.s) };
+  const start = performance.now();
+  const step = now => {
+    const t = Math.max(0, Math.min(1, (now - start) / duration));
+    const k = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    const s = Math.exp(from.ls + (to.ls - from.ls) * k);
+    const cx = from.cx + (to.cx - from.cx) * k;
+    const cy = from.cy + (to.cy - from.cy) * k;
+    view = { x: cx - w / 2 / s, y: cy - h / 2 / s, s };
+    applyView();
+    viewAnim = t < 1 ? requestAnimationFrame(step) : 0;
+  };
+  viewAnim = requestAnimationFrame(step);
+}
+
+function fitActive(animate) {
+  const active = frameNodes.filter(n => !n.inactive);
+  const target = fitView(active.length ? active : frameNodes);
+  if (animate) animateTo(target);
+  else { stopAnim(); view = target; applyView(); }
+}
+
+function zoomAt(px, py, factor) {
+  if (!view) return;
+  const s = clampScale(view.s * factor);
+  const wx = view.x + px / view.s;
+  const wy = view.y + py / view.s;
+  view = { x: wx - px / s, y: wy - py / s, s };
+  applyView();
+}
+
+function zoomBy(factor) {
+  if (!view) return;
+  stopAnim();
+  const area = openArea();
+  const target = { ...view };
+  const px = (area.left + area.right) / 2;
+  const py = (area.top + area.bottom) / 2;
+  const s = clampScale(view.s * factor);
+  target.x = view.x + px / view.s - px / s;
+  target.y = view.y + py / view.s - py / s;
+  target.s = s;
+  animateTo(target, 220);
+}
+
+// Pan just enough so a node sits inside the area the flyout leaves open.
+function ensureVisible(nodeId) {
+  const n = frameNodes.find(x => x.id === nodeId);
+  if (!n || !view) return;
+  const area = openArea();
+  const m = 24;
+  const left = (n.x - n.w / 2 - view.x) * view.s;
+  const right = (n.x + n.w / 2 - view.x) * view.s;
+  const top = (n.y - n.h / 2 - view.y) * view.s;
+  const bottom = (n.y + n.h / 2 - view.y) * view.s;
+  let dx = 0, dy = 0;
+  if (right > area.right - m) dx = right - (area.right - m);
+  if (left - dx < area.left + m) dx = left - (area.left + m);
+  if (bottom > area.bottom - m) dy = bottom - (area.bottom - m);
+  if (top - dy < area.top + m) dy = top - (area.top + m);
+  if (dx || dy) animateTo({ x: view.x + dx / view.s, y: view.y + dy / view.s, s: view.s }, 300);
+}
+
+function attachPanZoom(svg) {
+  const pointers = new Map();
+  let dragged = false;
+  let pinchDist = 0;
+  const local = ev => {
+    const r = svg.getBoundingClientRect();
+    return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  };
+
+  svg.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    stopAnim();
+    const unit = ev.deltaMode === 1 ? 16 : (ev.deltaMode === 2 ? 400 : 1);
+    const p = local(ev);
+    zoomAt(p.x, p.y, Math.exp(-ev.deltaY * unit * (ev.ctrlKey ? 0.01 : 0.0015)));
+  }, { passive: false });
+
+  svg.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+    stopAnim();
+    pointers.set(ev.pointerId, { ...local(ev), startX: ev.clientX, startY: ev.clientY });
+    if (pointers.size === 1) dragged = false;
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      dragged = true;
+      pointers.forEach((_, id) => { try { svg.setPointerCapture(id); } catch (e) { /* pointer gone */ } });
+    }
+  });
+
+  svg.addEventListener('pointermove', ev => {
+    const p = pointers.get(ev.pointerId);
+    if (!p || !view) return;
+    const now = local(ev);
+    if (pointers.size === 1) {
+      if (!dragged && Math.hypot(ev.clientX - p.startX, ev.clientY - p.startY) < 5) return;
+      if (!dragged) {
+        dragged = true;
+        svg.classList.add('panning');
+        try { svg.setPointerCapture(ev.pointerId); } catch (e) { /* pointer gone */ }
+      }
+      view = { x: view.x - (now.x - p.x) / view.s, y: view.y - (now.y - p.y) / view.s, s: view.s };
+      applyView();
+    } else if (pointers.size === 2) {
+      const other = [...pointers.entries()].find(([id]) => id !== ev.pointerId)[1];
+      const dist = Math.hypot(now.x - other.x, now.y - other.y);
+      const midBefore = { x: (p.x + other.x) / 2, y: (p.y + other.y) / 2 };
+      const midAfter = { x: (now.x + other.x) / 2, y: (now.y + other.y) / 2 };
+      view = { x: view.x - (midAfter.x - midBefore.x) / view.s, y: view.y - (midAfter.y - midBefore.y) / view.s, s: view.s };
+      if (pinchDist > 0) zoomAt(midAfter.x, midAfter.y, dist / pinchDist);
+      else applyView();
+      pinchDist = dist;
+    }
+    p.x = now.x;
+    p.y = now.y;
+  });
+
+  const release = ev => {
+    pointers.delete(ev.pointerId);
+    if (pointers.size < 2) pinchDist = 0;
+    if (!pointers.size) svg.classList.remove('panning');
+  };
+  svg.addEventListener('pointerup', release);
+  svg.addEventListener('pointercancel', release);
+
+  // A drag ends with a click; swallow it so panning does not open or close flyouts.
+  svg.addEventListener('click', ev => {
+    if (dragged) { ev.stopPropagation(); dragged = false; return; }
+    if (ev.target === svg) hideFlyouts();
+  }, true);
+}
+
+document.getElementById('zoom-in').onclick = () => zoomBy(1.4);
+document.getElementById('zoom-out').onclick = () => zoomBy(1 / 1.4);
+document.getElementById('zoom-fit').onclick = () => fitActive(true);
+
+let lastSize = null;
+new ResizeObserver(() => {
+  const { w, h } = graphSize();
+  if (view && lastSize && lastSize.w && lastSize.h && w && h) {
+    // Keep the same world point in the middle when the map area changes size.
+    view = { x: view.x + (lastSize.w - w) / 2 / view.s, y: view.y + (lastSize.h - h) / 2 / view.s, s: view.s };
+  }
+  lastSize = { w, h };
+  applyView();
+}).observe(document.getElementById('graph'));
+
+// ---------- Flyouts ----------
+function paintSelection() {
+  document.querySelectorAll('#map .node').forEach(g => {
+    g.classList.toggle('selected', g.dataset.id === selectedNodeId);
+  });
 }
 
 function hideFlyouts() {
   const fly = document.getElementById('flyout');
   fly.style.display = 'none';
   fly.innerHTML = '';
+  selectedNodeId = null;
+  paintSelection();
 }
 
 function numberedSummary(ev, nodeIndex) {
   const order = (ev.order == null || ev.order === '') ? nodeIndex : ev.order;
-  return `${order}. ${ev.summary || ''}`;
+  return `${escapeHtml(order)}. ${escapeHtml(ev.summary || '')}`;
 }
 
 function flyoutCard(n, tf) {
   const nodeIndex = Math.max(1, (tf.nodes || []).findIndex(x => x.id === n.id) + 1);
-  let html = `<div class="flyout-card"><h3>${n.label || n.id}</h3>`;
+  let html = '';
   const events = (n.events || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
   if (!events.length) {
     html += '<p style="color:#64748b">No events</p>';
@@ -643,17 +1008,17 @@ function flyoutCard(n, tf) {
     events.forEach(ev => {
       const names = (ev.characterIds || []).map(cid => charMap[cid]?.name || cid).join(', ');
       html += `<div class="event"><strong>${numberedSummary(ev, nodeIndex)}</strong>`;
-      if (ev.detail) html += `<br><span style="color:#334155">${ev.detail}</span>`;
-      if (names) html += `<div class="chars">${names}</div>`;
-      if (ev.timeHint) html += `<div class="chars">${ev.timeHint}</div>`;
+      if (ev.detail) html += `<br><span style="color:#334155">${escapeHtml(ev.detail)}</span>`;
+      if (names) html += `<div class="chars">${escapeHtml(names)}</div>`;
+      if (ev.timeHint) html += `<div class="chars">${escapeHtml(ev.timeHint)}</div>`;
       html += '</div>';
     });
   }
-  html += '</div>';
   return html;
 }
 
-function showFlyout(nodeId, tf) {
+function openFlyout(nodeId, fromClick) {
+  const tf = data.timeFrames[currentTf];
   const fly = document.getElementById('flyout');
   let nodes = [];
   if (nodeId.startsWith('L_')) {
@@ -663,13 +1028,17 @@ function showFlyout(nodeId, tf) {
     const n = (tf.nodes || []).find(x => x.id === nodeId);
     if (n) nodes = [n];
   }
-  if (!nodes.length) {
-    fly.innerHTML = `<div class="flyout-card"><h3>${nodeLabels[nodeId] || nodeId}</h3><p style="color:#64748b">No events in this time frame</p></div>`;
-    fly.style.display = 'flex';
-    return;
-  }
-  fly.innerHTML = nodes.map(n => flyoutCard(n, tf)).join('');
+  const title = escapeHtml(nodeLabels[nodeId] || nodeId);
+  const body = nodes.length
+    ? nodes.map(n => flyoutCard(n, tf)).join('')
+    : '<p style="color:#64748b">No events in this time frame</p>';
+  fly.innerHTML = `<div class="flyout-card"><button type="button" class="flyout-close" aria-label="Close">×</button><h3>${title}</h3>${body}</div>`;
+  fly.querySelector('.flyout-close').onclick = hideFlyouts;
   fly.style.display = 'flex';
+  fly.scrollTop = 0;
+  selectedNodeId = nodeId;
+  paintSelection();
+  if (fromClick) ensureVisible(nodeId);
 }
 </script>
 </body>
