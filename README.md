@@ -23,7 +23,8 @@ The text is written for someone who has never read the book, and stays in the sa
 3. Change time with the timeline, the ‹ › buttons, or the arrow keys. The timeline runs down the left on a wide screen and along the bottom on a tall one (a phone).
 4. Each time step zooms to fit the places where something happens and opens the place with the first event. The open place is pink.
 5. The event you are reading is shaded pink in the panel. Its ‹ › buttons (or `,` and `.`) go to the previous or next event in story order, moving to the right place and on into the next time step.
-6. Click any place or transit node to open its events; its first event becomes the one you are reading. Drag to pan. Scroll or pinch to zoom. The ⤢ button (or `0`) fits the active places again, and `Esc` closes the panel.
+6. Click any place or transit node to open its events; its first event becomes the one you are reading. After you click a place, the timeline marks the other steps it is in: a solid dot where something happens there, a hollow dot where the story only travels to or from it. Drag to pan. Scroll or pinch to zoom. The ⤢ button (or `0`) fits the active places again, and `Esc` closes the panel.
+7. **All places** (top of the timeline, or `Home`) shows every place at once. The darker the blue, the more time steps have events there, and the badge gives the number. Click a place to list every step it is in, then click a step or an event to go there.
 
 No install and no build. The page is one file.
 

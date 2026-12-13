@@ -33,6 +33,15 @@
   .tf-btn { padding: 6px 14px; border: none; border-radius: 20px; background: #334155; color: white; cursor: pointer; white-space: nowrap; font: inherit; font-size: 14px; }
   .tf-btn .tf-num { opacity: .6; margin-right: 6px; font-variant-numeric: tabular-nums; }
   .tf-btn.active { background: #3b82f6; }
+  .tf-btn.tf-all { background: transparent; box-shadow: inset 0 0 0 1px #475569; font-weight: 600; }
+  .tf-btn.tf-all.active { background: #3b82f6; box-shadow: none; }
+  /* Steps that involve the open place: solid dot for events, hollow for travel only. */
+  .tf-btn { position: relative; }
+  .tf-btn:not(.tf-all) { padding-right: 26px; }
+  .tf-btn::after { content: ''; display: none; position: absolute; right: 9px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; box-sizing: border-box; }
+  .tf-btn.mark-events::after { display: inline-block; background: var(--sel); }
+  .tf-btn.mark-arrow::after { display: inline-block; border: 2px solid var(--sel); }
+  .tf-btn.mark-events { box-shadow: inset 0 0 0 1px var(--sel); }
 
   /* Landscape (computer, tablet sideways): timeline runs down the left. */
   @media (min-aspect-ratio: 1/1) {
@@ -75,6 +84,15 @@
   .node.selected rect.body { fill: var(--sel); opacity: 1; }
   .node.selected text { fill: var(--sel-ink); font-weight: 600; }
   .node:hover rect.body { filter: brightness(1.08); }
+  .node .badge { fill: #1e293b; stroke: #f8fafc; stroke-width: 2; }
+  .node .badge-text, .node.selected .badge-text { fill: #fff; font-family: system-ui, sans-serif; font-weight: 600; }
+  .history-count { margin: -4px 0 10px; }
+  .visit { padding: 8px 0; border-top: 1px solid #e2e8f0; }
+  .visit-step, .visit-event { display: block; width: 100%; text-align: left; border: none; background: none; font: inherit; cursor: pointer; padding: 3px 6px; margin: 0 -6px; border-radius: 6px; color: inherit; }
+  .visit-step { font-weight: 600; color: #1e293b; }
+  .visit-event { color: #334155; }
+  .visit-step:hover, .visit-event:hover { background: var(--reading); }
+  .visit-travel { color: #94a3b8; font-size: 0.9em; padding: 3px 0; font-style: italic; }
 </style>
 </head>
 <body>
@@ -103,9 +121,12 @@
 </div>
 <script>
 let data = null;
+const ALL_PLACES = -1;     // currentTf value for the All places view
 let currentTf = 0;
+let involvement = {};      // refId -> per time step: null | { kind: 'events' | 'arrow', from, to }
 let locationXY = null;
 let selectedNodeId = null;
+let markedPlace = null;    // place whose time steps are marked; set only when the reader clicks a place
 let frameEvents = [];      // events of the current frame in reading order
 let currentEventPos = -1;  // index into frameEvents of the event being read
 let frameNodes = [];
@@ -144,6 +165,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); goToFrame(currentTf - 1); }
   else if (e.key === ',' || e.key === '<') stepEvent(-1);
   else if (e.key === '.' || e.key === '>') stepEvent(1);
+  else if (e.key === 'Home') goToFrame(ALL_PLACES);
   else if (e.key === 'Escape') hideFlyouts();
   else if (e.key === '+' || e.key === '=') zoomBy(1.25);
   else if (e.key === '-' || e.key === '_') zoomBy(0.8);
@@ -160,6 +182,7 @@ function loadFile(file) {
       Object.keys(charMap).forEach(k => delete charMap[k]);
       data.characters.forEach(c => charMap[c.id] = c);
       locationXY = null;
+      involvement = computeInvolvement();
       currentTf = 0;
       view = null;
       document.getElementById('title').textContent = data.meta?.title || 'Untitled';
@@ -178,22 +201,54 @@ function loadFile(file) {
 }
 
 function goToFrame(i, startAt = 'first') {
-  if (!data || i < 0 || i >= data.timeFrames.length || i === currentTf) return;
+  if (!data || i < ALL_PLACES || i >= data.timeFrames.length || i === currentTf) return;
   currentTf = i;
   updateTimeline();
   showFrame(true, startAt);
 }
 
-// Draw the frame, frame the active places, and open the first (or last) event.
+// Draw the frame, frame the active places, and open an event: the first by
+// default, the last with 'last', or a given one with { ev } or { nodeId }.
 function showFrame(animate, startAt = 'first') {
   hideFlyouts();
   renderGraph();
-  frameEvents = listFrameEvents(data.timeFrames[currentTf]);
+  frameEvents = currentTf === ALL_PLACES ? [] : listFrameEvents(data.timeFrames[currentTf]);
   if (frameEvents.length) {
-    const pos = startAt === 'last' ? frameEvents.length - 1 : 0;
+    let pos = startAt === 'last' ? frameEvents.length - 1 : 0;
+    if (startAt && startAt.ev) pos = Math.max(0, frameEvents.findIndex(entry => entry.ev === startAt.ev));
+    else if (startAt && startAt.nodeId) pos = Math.max(0, frameEvents.findIndex(entry => entry.nodeId === startAt.nodeId));
     openFlyout(frameEvents[pos].nodeId, { eventPos: pos });
   }
   fitActive(animate);
+}
+
+// For each place, how each time step involves it: events there, or only the
+// start or end of an arrow (travel from or to it). Steps that only list it are not counted.
+function computeInvolvement() {
+  const result = {};
+  const slot = (refId, i) => {
+    if (!result[refId]) result[refId] = data.timeFrames.map(() => null);
+    return result[refId];
+  };
+  data.timeFrames.forEach((tf, i) => {
+    const byNodeId = Object.fromEntries((tf.nodes || []).map(n => [n.id, n]));
+    (tf.nodes || []).forEach(n => {
+      if (n.type !== 'location' || !n.refId) return;
+      const row = slot(n.refId, i);
+      if (n.events && n.events.length) row[i] = { kind: 'events' };
+    });
+    (tf.edges || []).forEach(e => {
+      [['from', e.from], ['to', e.to]].forEach(([side, id]) => {
+        const n = byNodeId[id];
+        if (!n || n.type !== 'location' || !n.refId) return;
+        const row = slot(n.refId, i);
+        if (row[i] && row[i].kind === 'events') return;
+        row[i] = row[i] || { kind: 'arrow', from: false, to: false };
+        row[i][side] = true;
+      });
+    });
+  });
+  return result;
 }
 
 // Step to the event before (-1) or after (+1) the current one, crossing into
@@ -233,6 +288,13 @@ function renderTimeline() {
 
   const scroll = document.createElement('div');
   scroll.id = 'timeline-scroll';
+  const all = document.createElement('button');
+  all.className = 'tf-btn tf-all';
+  all.type = 'button';
+  all.textContent = 'All places';
+  all.title = 'Every place, and the time steps each one appears in (Home)';
+  all.onclick = () => goToFrame(ALL_PLACES);
+  scroll.appendChild(all);
   data.timeFrames.forEach((tf, i) => {
     const btn = document.createElement('button');
     btn.className = 'tf-btn';
@@ -262,19 +324,22 @@ function renderTimeline() {
 }
 
 function updateTimeline(smooth = true) {
-  document.getElementById('tf-prev').disabled = currentTf === 0;
+  document.getElementById('tf-prev').disabled = currentTf === ALL_PLACES;
   document.getElementById('tf-next').disabled = currentTf === data.timeFrames.length - 1;
   const scroll = document.getElementById('timeline-scroll');
-  [...scroll.children].forEach((btn, i) => {
-    btn.classList.toggle('active', i === currentTf);
-    if (i === currentTf) btn.setAttribute('aria-current', 'step'); else btn.removeAttribute('aria-current');
+  // Child 0 is All places; time step i is child i + 1.
+  [...scroll.children].forEach((btn, child) => {
+    const active = child - 1 === currentTf;
+    btn.classList.toggle('active', active);
+    if (active) btn.setAttribute('aria-current', 'step'); else btn.removeAttribute('aria-current');
   });
+  markTimeline();
   requestAnimationFrame(() => centerActiveStep(smooth));
 }
 
 function centerActiveStep(smooth) {
   const scroll = document.getElementById('timeline-scroll');
-  const active = scroll && scroll.children[currentTf];
+  const active = scroll && scroll.children[currentTf + 1];
   if (!active) return;
   const vertical = landscapeQuery.matches;
   const behavior = smooth ? 'smooth' : 'auto';
@@ -773,18 +838,35 @@ function listFrameEvents(tf) {
   return list.sort((a, b) => (a.order - b.order) || (a.nodeIndex - b.nodeIndex) || (a.evIndex - b.evIndex));
 }
 
+const HEAT_FILLS = ['#dbeafe', '#93c5fd', '#60a5fa', '#2563eb'];
+
+function stepsWithEvents(refId) {
+  return (involvement[refId] || []).filter(item => item && item.kind === 'events').length;
+}
+
 function renderGraph() {
-  const tf = data.timeFrames[currentTf];
+  const overview = currentTf === ALL_PLACES;
+  const tf = overview ? { label: 'All places', nodes: [], edges: [] } : data.timeFrames[currentTf];
   ensureLocationLayout();
 
   const nodes = [];
+  const maxSteps = Math.max(1, ...Object.keys(locationXY).map(stepsWithEvents));
   for (const [refId, info] of Object.entries(locationXY)) {
-    const inFrame = (tf.nodes || []).filter(n => n.type === 'location' && n.refId === refId);
-    const hasEvents = inFrame.some(n => n.events && n.events.length);
-    nodes.push({
-      id: 'L_' + refId, label: info.label, type: 'location', inactive: !hasEvents,
+    const node = {
+      id: 'L_' + refId, label: info.label, type: 'location', inactive: false,
       x: info.x, y: info.y, w: info.w, h: info.h
-    });
+    };
+    if (overview) {
+      // Shade by how many time steps have events here.
+      node.steps = stepsWithEvents(refId);
+      node.heat = node.steps ? Math.ceil((node.steps / maxSteps) * HEAT_FILLS.length) : 0;
+      node.faded = !node.steps;
+    } else {
+      const inFrame = (tf.nodes || []).filter(n => n.type === 'location' && n.refId === refId);
+      node.inactive = !inFrame.some(n => n.events && n.events.length);
+      node.faded = node.inactive;
+    }
+    nodes.push(node);
   }
   (tf.nodes || []).forEach(n => {
     if (n.type !== 'intermediate') return;
@@ -845,7 +927,7 @@ function renderGraph() {
   const drawn = new Map();
   edges.forEach(e => {
     if (e.source === e.target) return;
-    const key = [e.source, e.target].sort().join(' ');
+    const key = JSON.stringify([e.source, e.target].sort());
     const seen = drawn.get(key);
     if (!seen) drawn.set(key, { source: e.source, target: e.target, twoWay: false });
     else if (seen.source !== e.source) seen.twoWay = true;
@@ -859,16 +941,20 @@ function renderGraph() {
 
   nodes.forEach(n => {
     const g = svgEl('g', { class: 'node', 'data-id': n.id, cursor: 'pointer' });
-    g.addEventListener('click', ev => { ev.stopPropagation(); openFlyout(n.id, { reveal: true }); });
-    const fill = n.type === 'intermediate' ? '#f59e0b' : (n.inactive ? '#cbd5e1' : '#3b82f6');
-    const color = n.inactive && n.type !== 'intermediate' ? '#475569' : '#fff';
+    g.addEventListener('click', ev => { ev.stopPropagation(); openFlyout(n.id, { reveal: true, clicked: true }); });
+    let fill = n.type === 'intermediate' ? '#f59e0b' : (n.faded ? '#cbd5e1' : '#3b82f6');
+    let color = n.faded && n.type !== 'intermediate' ? '#475569' : '#fff';
+    if (n.heat) {
+      fill = HEAT_FILLS[n.heat - 1];
+      color = n.heat <= 2 ? '#1e3a8a' : '#fff';
+    }
     const rx = n.type === 'intermediate' ? 22 : 10;
     g.appendChild(svgEl('rect', {
       class: 'ring', x: n.x - n.w / 2 - 5, y: n.y - n.h / 2 - 5, width: n.w + 10, height: n.h + 10, rx: rx + 5
     }));
     g.appendChild(svgEl('rect', {
       class: 'body', x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx, fill,
-      opacity: n.inactive ? 0.55 : 1
+      opacity: n.faded ? 0.55 : 1
     }));
     const text = svgEl('text', {
       x: n.x, y: n.y, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
@@ -876,6 +962,16 @@ function renderGraph() {
     });
     text.textContent = n.label;
     g.appendChild(text);
+    if (n.steps) {
+      const bx = n.x + n.w / 2 - 4;
+      const by = n.y - n.h / 2 + 4;
+      g.appendChild(svgEl('circle', { class: 'badge', cx: bx, cy: by, r: 11 }));
+      const count = svgEl('text', {
+        class: 'badge-text', x: bx, y: by + 0.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': 12
+      });
+      count.textContent = n.steps;
+      g.appendChild(count);
+    }
     svg.appendChild(g);
   });
 
@@ -1123,6 +1219,21 @@ function paintSelection() {
   document.querySelectorAll('#map .node').forEach(g => {
     g.classList.toggle('selected', g.dataset.id === selectedNodeId);
   });
+  markTimeline();
+}
+
+// Mark the time steps that involve the place the reader clicked: solid for events there,
+// hollow for only travelling from or to it. The current step keeps its own look.
+function markTimeline() {
+  const scroll = document.getElementById('timeline-scroll');
+  if (!scroll || !data) return;
+  const row = markedPlace ? involvement[markedPlace] || [] : [];
+  [...scroll.children].forEach((btn, child) => {
+    const i = child - 1;
+    const item = i >= 0 && i !== currentTf ? row[i] : null;
+    btn.classList.toggle('mark-events', !!item && item.kind === 'events');
+    btn.classList.toggle('mark-arrow', !!item && item.kind === 'arrow');
+  });
 }
 
 function hideFlyouts() {
@@ -1130,6 +1241,7 @@ function hideFlyouts() {
   fly.style.display = 'none';
   fly.innerHTML = '';
   selectedNodeId = null;
+  markedPlace = null;
   currentEventPos = -1;
   paintSelection();
 }
@@ -1159,6 +1271,7 @@ function eventHtml(entry, pos) {
 // Open a node's events. `eventPos` picks the current event; without it, the
 // first event listed here becomes current. `reveal` pans the node into view.
 function openFlyout(nodeId, options = {}) {
+  if (currentTf === ALL_PLACES) { openPlaceHistory(nodeId, options); return; }
   const fly = document.getElementById('flyout');
   const here = frameEvents.map((entry, pos) => ({ entry, pos })).filter(item => item.entry.nodeId === nodeId);
   currentEventPos = options.eventPos != null ? options.eventPos : (here.length ? here[0].pos : -1);
@@ -1177,6 +1290,56 @@ function openFlyout(nodeId, options = {}) {
   if (current && here[0] && here[0].pos !== currentEventPos) current.scrollIntoView({ block: 'nearest' });
   else fly.scrollTop = 0;
   selectedNodeId = nodeId;
+  markedPlace = options.clicked && nodeId.startsWith('L_') ? nodeId.slice(2) : null;
+  paintSelection();
+  if (options.reveal) ensureVisible(nodeId);
+}
+
+function travelText(item) {
+  if (item.from && item.to) return 'Travel through here';
+  return item.from ? 'Travel from here' : 'Travel to here';
+}
+
+// All places view: every time step that involves the place, with its events.
+// Clicking a step or an event opens it in that time step.
+function openPlaceHistory(nodeId, options = {}) {
+  const fly = document.getElementById('flyout');
+  const refId = nodeId.startsWith('L_') ? nodeId.slice(2) : null;
+  const row = (refId && involvement[refId]) || [];
+  const title = escapeHtml(nodeLabels[nodeId] || nodeId);
+  const steps = stepsWithEvents(refId);
+  const travel = row.filter(item => item && item.kind === 'arrow').length;
+  let html = `<div class="flyout-card"><button type="button" class="flyout-close" aria-label="Close">×</button><h3>${title}</h3>`;
+  html += `<div class="chars history-count">Events in ${steps} time step${steps === 1 ? '' : 's'}`
+    + (travel ? ` · travel in ${travel} more` : '') + '</div>';
+  const links = [];
+  row.forEach((item, i) => {
+    if (!item) return;
+    const tf = data.timeFrames[i];
+    html += `<div class="visit"><button type="button" class="visit-step" data-link="${links.length}">${i + 1} · ${escapeHtml(tf.label || `Frame ${i + 1}`)}</button>`;
+    links.push({ i, startAt: item.kind === 'events' ? { nodeId } : 'first' });
+    if (item.kind === 'events') {
+      listFrameEvents(tf).filter(entry => entry.nodeId === nodeId).forEach(entry => {
+        html += `<button type="button" class="visit-event" data-link="${links.length}">${numberedSummary(entry)}</button>`;
+        links.push({ i, startAt: { ev: entry.ev } });
+      });
+    } else {
+      html += `<div class="visit-travel">${travelText(item)}</div>`;
+    }
+    html += '</div>';
+  });
+  if (!links.length) html += '<p style="color:#64748b">Not part of any time step</p>';
+  fly.innerHTML = html + '</div>';
+  fly.querySelector('.flyout-close').onclick = hideFlyouts;
+  fly.querySelectorAll('[data-link]').forEach(el => {
+    const link = links[Number(el.dataset.link)];
+    el.onclick = () => goToFrame(link.i, link.startAt);
+  });
+  fly.style.display = 'flex';
+  fly.scrollTop = 0;
+  currentEventPos = -1;
+  selectedNodeId = nodeId;
+  markedPlace = options.clicked && nodeId.startsWith('L_') ? nodeId.slice(2) : null;
   paintSelection();
   if (options.reveal) ensureVisible(nodeId);
 }
