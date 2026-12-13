@@ -84,6 +84,7 @@
   .node.selected rect.body { fill: var(--sel); opacity: 1; }
   .node.selected text { fill: var(--sel-ink); font-weight: 600; }
   .node:hover rect.body { filter: brightness(1.08); }
+  .family { fill: #eef2f7; stroke: #d5dde8; stroke-width: 1.5; }
   .node .badge { fill: #1e293b; stroke: #f8fafc; stroke-width: 2; }
   .node .badge-text, .node.selected .badge-text { fill: #fff; font-family: system-ui, sans-serif; font-weight: 600; }
   .history-count { margin: -4px 0 10px; }
@@ -474,7 +475,8 @@ function pushApart(a, b, aFixed, bFixed) {
   return true;
 }
 
-function resolveOverlaps(movable, pinnedList, extraFixed) {
+// `step` is how far apart the spiral search tries spots for a node still overlapping.
+function resolveOverlaps(movable, pinnedList, extraFixed, step = NODE_GAP + 10) {
   const fixed = new Set([...(pinnedList || []), ...(extraFixed || [])]);
   const all = movable.concat(extraFixed || []);
   for (let iter = 0; iter < 120; iter++) {
@@ -497,9 +499,9 @@ function resolveOverlaps(movable, pinnedList, extraFixed) {
     let bestY = node.y;
     let bestPen = overlapPenalty(node, all);
     let found = false;
-    for (let step = 1; step <= 80 && !found; step++) {
-      const radius = step * (NODE_GAP + 10);
-      const turns = Math.max(16, Math.ceil((2 * Math.PI * radius) / 18));
+    for (let ring = 1; ring <= 80 && !found; ring++) {
+      const radius = ring * step;
+      const turns = Math.max(16, Math.ceil((2 * Math.PI * radius) / Math.max(18, step * 0.7)));
       for (let k = 0; k < turns; k++) {
         const angle = (k / turns) * Math.PI * 2;
         node.x = originX + Math.cos(angle) * radius;
@@ -653,14 +655,233 @@ function shelfPack(clusters) {
   });
 }
 
-function layoutLocationNodes(items) {
+function layoutLocationNodes(items, links) {
   items.forEach((item, index) => { item.order = index; item.h = item.h || 44; });
-  const clusters = clusterByName(items).map(members => ({
-    nodes: members,
-    order: Math.min(...members.map(member => member.order))
-  }));
-  clusters.forEach(cluster => layoutCluster(cluster.nodes));
+  // Places with a `parent` form families under their top-level container.
+  // Everything else is grouped by similar names, as before.
+  const childrenOf = parentTree(items);
+  const families = [];
+  const loose = [];
+  items.forEach(item => {
+    if (item.parentItem) return; // placed with its family
+    const members = treeMembers(item, childrenOf);
+    if (members.length > 1) {
+      members.forEach(member => { member.family = item.refId; });
+      families.push(members);
+    } else {
+      loose.push(item);
+    }
+  });
+  const clusters = [
+    ...families.map(members => {
+      layoutTree(members[0], childrenOf);
+      resolveOverlaps(members, [members[0]]);
+      return { nodes: members, order: Math.min(...members.map(member => member.order)) };
+    }),
+    ...clusterByName(loose).map(members => {
+      layoutCluster(members);
+      return { nodes: members, order: Math.min(...members.map(member => member.order)) };
+    })
+  ];
   shelfPack(clusters);
+  springPack(clusters, links || new Map());
+}
+
+// Link each item to its parent item, ignoring unknown ids and any loop.
+// Returns Map item -> child items.
+function parentTree(items) {
+  const byRef = Object.fromEntries(items.map(item => [item.refId, item]));
+  items.forEach(item => {
+    item.parentItem = null;
+    const parent = item.parent && byRef[item.parent];
+    if (!parent || parent === item) return;
+    let cursor = parent;
+    const seen = new Set([item]);
+    while (cursor) {
+      if (seen.has(cursor)) return; // a loop: treat this place as having no parent
+      seen.add(cursor);
+      cursor = cursor.parent && byRef[cursor.parent];
+    }
+    item.parentItem = parent;
+  });
+  const childrenOf = new Map();
+  items.forEach(item => {
+    if (!item.parentItem) return;
+    if (!childrenOf.has(item.parentItem)) childrenOf.set(item.parentItem, []);
+    childrenOf.get(item.parentItem).push(item);
+  });
+  return childrenOf;
+}
+
+function treeMembers(root, childrenOf) {
+  const members = [root];
+  (childrenOf.get(root) || []).forEach(child => members.push(...treeMembers(child, childrenOf)));
+  return members;
+}
+
+// Place a container at (0,0) and its contents around it, each child bringing
+// its own contents along. A child slides out from the container along its
+// direction just until nothing touches, so families stay compact. Below the
+// top level, a few children fan out on the side away from the level above.
+function layoutTree(node, childrenOf, outward = null) {
+  node.x = 0;
+  node.y = 0;
+  const children = childrenOf.get(node) || [];
+  const count = children.length;
+  if (!count) return;
+  const angles = children.map((_, k) => {
+    if (outward === null || count >= 4) return (outward === null ? -Math.PI / 2 : outward) + (k / count) * Math.PI * 2;
+    return outward + (k - (count - 1) / 2) * (Math.PI / 3);
+  });
+  const placed = [node];
+  children.forEach((child, k) => {
+    layoutTree(child, childrenOf, angles[k]);
+    const members = treeMembers(child, childrenOf);
+    const ux = Math.cos(angles[k]);
+    const uy = Math.sin(angles[k]);
+    const clash = distance => members.some(a => placed.some(b => boxesOverlap(
+      { x: a.x + ux * distance, y: a.y + uy * distance, w: a.w, h: a.h }, b)));
+    let distance = 0;
+    while (clash(distance) && distance < 20000) distance += 6;
+    members.forEach(member => { member.x += ux * distance; member.y += uy * distance; });
+    placed.push(...members);
+  });
+}
+
+// How often the story travels between each pair of places: in each time step,
+// two places count once if arrows join them directly or through transit nodes.
+// Returns Map of JSON.stringify([refA, refB]) (sorted) -> number of steps.
+function travelLinks() {
+  const links = new Map();
+  data.timeFrames.forEach(frame => {
+    const byId = Object.fromEntries((frame.nodes || []).map(n => [n.id, n]));
+    const next = {};
+    (frame.edges || []).forEach(e => {
+      if (!byId[e.from] || !byId[e.to]) return;
+      (next[e.from] = next[e.from] || []).push(e.to);
+      (next[e.to] = next[e.to] || []).push(e.from);
+    });
+    const seen = new Set();
+    (frame.nodes || []).forEach(start => {
+      if (start.type !== 'location' || !start.refId) return;
+      const visited = new Set([start.id]);
+      const queue = [start.id];
+      while (queue.length) {
+        const id = queue.shift();
+        (next[id] || []).forEach(other => {
+          if (visited.has(other)) return;
+          visited.add(other);
+          const n = byId[other];
+          if (n.type === 'location') {
+            if (n.refId && n.refId !== start.refId) {
+              const key = JSON.stringify([start.refId, n.refId].sort());
+              if (!seen.has(key)) { seen.add(key); links.set(key, (links.get(key) || 0) + 1); }
+            }
+          } else {
+            queue.push(other); // walk on through transit nodes
+          }
+        });
+      }
+    });
+  });
+  return links;
+}
+
+// Move whole name groups so places the story travels between sit closer.
+// Springs pull linked groups together (stronger the more often the story makes
+// the trip), groups too close push apart, and a weak pull to the middle keeps
+// unlinked groups nearby. Starts from the row layout, so the result is the same
+// every time; with no travel at all the rows are kept.
+function springPack(clusters, links) {
+  if (clusters.length < 2) return;
+  const bodies = clusters.map(cluster => {
+    const box = clusterBounds(cluster.nodes);
+    const x = box.minX + box.w / 2;
+    const y = box.minY + box.h / 2;
+    return { x, y, startX: x, startY: y, w: box.w, h: box.h, r: Math.hypot(box.w, box.h) / 2 };
+  });
+  // Springs join the two places themselves (not the middles of their groups),
+  // so a group turns its linked place toward the other.
+  const where = {};
+  clusters.forEach((cluster, index) => cluster.nodes.forEach(node => {
+    where[node.refId] = { body: index, dx: node.x - bodies[index].x, dy: node.y - bodies[index].y, r: Math.hypot(node.w, node.h) / 2 };
+  }));
+  const springs = [];
+  links.forEach((count, key) => {
+    const [a, b] = JSON.parse(key).map(refId => where[refId]);
+    if (!a || !b || a.body === b.body) return;
+    springs.push({ a, b, strength: Math.log2(1 + count) });
+  });
+  if (!springs.length) return;
+  const midX = bodies.reduce((sum, b) => sum + b.x, 0) / bodies.length;
+  const midY = bodies.reduce((sum, b) => sum + b.y, 0) / bodies.length;
+  const n = bodies.length;
+  const rounds = n > 200 ? 120 : 300;
+  for (let round = 0; round < rounds; round++) {
+    const heat = 1 - round / rounds;
+    const fx = new Array(n).fill(0);
+    const fy = new Array(n).fill(0);
+    springs.forEach(({ a, b, strength }) => {
+      const A = bodies[a.body], B = bodies[b.body];
+      const dx = (B.x + b.dx) - (A.x + a.dx), dy = (B.y + b.dy) - (A.y + a.dy);
+      const d = Math.hypot(dx, dy) || 1;
+      const rest = a.r + b.r + CLUSTER_GUTTER;
+      const f = 0.08 * strength * (d - rest);
+      fx[a.body] += f * dx / d; fy[a.body] += f * dy / d;
+      fx[b.body] -= f * dx / d; fy[b.body] -= f * dy / d;
+    });
+    // Groups whose boxes (plus the gutter) overlap push apart along the shorter
+    // way out, like pushApart but as a damped force so the whole map settles.
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const A = bodies[i], B = bodies[j];
+        const dx = B.x - A.x, dy = B.y - A.y;
+        const penX = (A.w + B.w) / 2 + CLUSTER_GUTTER - Math.abs(dx);
+        const penY = (A.h + B.h) / 2 + CLUSTER_GUTTER - Math.abs(dy);
+        if (penX <= 0 || penY <= 0) continue;
+        if (penX < penY) {
+          const sign = dx === 0 ? ((i + j) % 2 ? 1 : -1) : Math.sign(dx);
+          fx[i] -= sign * penX * 0.5; fx[j] += sign * penX * 0.5;
+        } else {
+          const sign = dy === 0 ? ((i + j) % 2 ? 1 : -1) : Math.sign(dy);
+          fy[i] -= sign * penY * 0.5; fy[j] += sign * penY * 0.5;
+        }
+      }
+    }
+    bodies.forEach((body, i) => {
+      fx[i] += 0.02 * (midX - body.x);
+      fy[i] += 0.02 * (midY - body.y);
+      const len = Math.hypot(fx[i], fy[i]);
+      const limit = 40 * heat + 1;
+      const scale = len > limit ? limit / len : 1;
+      body.x += fx[i] * scale * Math.max(heat, 0.1);
+      body.y += fy[i] * scale * Math.max(heat, 0.1);
+    });
+  }
+
+  // Remove any overlap left between groups, keeping a gutter between them.
+  const pad = CLUSTER_GUTTER - NODE_GAP;
+  const proxies = bodies.map(body => ({ x: body.x, y: body.y, w: body.w + pad, h: body.h + pad }));
+  // Cheap pairwise pushes settle almost everything; the slower spiral search in
+  // resolveOverlaps then only runs if some overlap is still left.
+  for (let round = 0; round < 400; round++) {
+    let moved = false;
+    for (let i = 0; i < proxies.length; i++) {
+      for (let j = i + 1; j < proxies.length; j++) {
+        if (pushApart(proxies[i], proxies[j], false, false)) moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  // Gutters a little narrower than planned are fine; only boxes that really
+  // overlap need the slower search.
+  const real = proxies.map(p => ({ x: p.x, y: p.y, w: p.w - pad, h: p.h - pad }));
+  if (real.some((a, i) => real.some((b, j) => j > i && boxesOverlap(a, b)))) resolveOverlaps(proxies, [], [], CLUSTER_GUTTER);
+  clusters.forEach((cluster, index) => {
+    const dx = proxies[index].x - bodies[index].startX;
+    const dy = proxies[index].y - bodies[index].startY;
+    cluster.nodes.forEach(node => { node.x += dx; node.y += dy; });
+  });
 }
 
 // Does the segment (x1,y1)-(x2,y2) pass through the node's box (grown by margin)?
@@ -752,6 +973,7 @@ function placeTransitNodes(nodes, edges) {
 function ensureLocationLayout() {
   if (locationXY) return;
   const catalogue = Object.fromEntries((data.locations || []).map(loc => [loc.id, loc.name]));
+  const parents = Object.fromEntries((data.locations || []).map(loc => [loc.id, loc.parent || null]));
   const items = [];
   const seen = new Set();
   data.timeFrames.forEach(frame => {
@@ -763,12 +985,21 @@ function ensureLocationLayout() {
         refId: node.refId,
         name: catalogue[node.refId] || label,
         label,
+        parent: parents[node.refId] || null,
         w: labelWidth(label),
         h: 44
       });
     });
   });
-  layoutLocationNodes(items);
+  // A container nothing happens in still goes on the map, so its places gather around it.
+  for (let i = 0; i < items.length; i++) {
+    const parent = items[i].parent;
+    if (!parent || seen.has(parent) || !(parent in catalogue)) continue;
+    seen.add(parent);
+    const label = catalogue[parent] || parent;
+    items.push({ refId: parent, name: label, label, parent: parents[parent] || null, w: labelWidth(label), h: 44 });
+  }
+  layoutLocationNodes(items, travelLinks());
   locationXY = Object.fromEntries(items.map(item => [item.refId, item]));
 }
 
@@ -921,6 +1152,25 @@ function renderGraph() {
   marker.appendChild(svgEl('path', { d: 'M 0 1 L 11 6 L 0 11 Z', fill: '#1e293b' }));
   defs.appendChild(marker);
   svg.appendChild(defs);
+
+  // A shaded box behind each family of places that sit inside one container.
+  const familyBoxes = {};
+  nodes.forEach(n => {
+    const info = n.type === 'location' && locationXY[n.id.slice(2)];
+    if (!info || !info.family) return;
+    const box = familyBoxes[info.family] || (familyBoxes[info.family] = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
+    box.minX = Math.min(box.minX, n.x - n.w / 2);
+    box.minY = Math.min(box.minY, n.y - n.h / 2);
+    box.maxX = Math.max(box.maxX, n.x + n.w / 2);
+    box.maxY = Math.max(box.maxY, n.y + n.h / 2);
+  });
+  Object.values(familyBoxes).forEach(box => {
+    const pad = 14;
+    svg.appendChild(svgEl('rect', {
+      class: 'family', x: box.minX - pad, y: box.minY - pad,
+      width: box.maxX - box.minX + pad * 2, height: box.maxY - box.minY + pad * 2, rx: 18
+    }));
+  });
 
   // Draw each pair of nodes once. Arrows both ways become one line with two heads;
   // two overlapping lines would poke each shaft through the other's head.

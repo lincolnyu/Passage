@@ -1,4 +1,4 @@
-# Passage Graph Schema (v0.3)
+# Passage Graph Schema (v0.4)
 
 The JSON an agent produces from a novel, and the only thing the player reads.  
 All free-text fields stay in the language of the source text. How to write those fields for a reader who has not read the book is in `extract.md`.
@@ -37,9 +37,13 @@ Static catalogue of places.
 {
   "id": "string",
   "name": "string",
-  "description": "string | null  // not shown by the player"
+  "description": "string | null  // not shown by the player",
+  "parent": "string | null  // id of the location this one is directly inside"
 }
 ```
+
+- `parent` is optional. A room points to its house, a house to its village. The player draws places that share a top-level parent together, around it.
+- Point to the nearest container only, and never in a loop.
 
 ## TimeFrame
 
@@ -112,5 +116,6 @@ Many-to-many: an event lists the characters involved.
 ## Minimal validation notes
 
 - Every `refId` must exist in `locations`.
+- Every `parent` must be the id of another location.
 - Every edge `from`/`to` must match a node id in the same time frame.
 - Events appear only inside nodes.

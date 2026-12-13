@@ -2,7 +2,7 @@
 
 Turn a novel into a map you can step through in time.
 
-Each time step shows the places in the story. Places stay in the same position in every step, and places with similar names sit together. Places with nothing happening are faded. Events sit on a place. Travel that happens between places sits on an in-between node, linked by straight arrows. Click a place to read the events and the people involved.
+Each time step shows the places in the story. Places stay in the same position in every step. Places inside the same place (rooms of one house) are drawn around it in a shaded box. Other places with similar names sit together, and places the story often travels between are drawn closer. Places with nothing happening are faded. Events sit on a place. Travel that happens between places sits on an in-between node, linked by straight arrows. Click a place to read the events and the people involved.
 
 The text is written for someone who has never read the book, and stays in the same language as the book.
 
@@ -10,8 +10,8 @@ The text is written for someone who has never read the book, and stays in the sa
 
 | File | What it is |
 | --- | --- |
-| `agent/schema.md` | The JSON contract (v0.3) |
-| `agent/extract.md` | Instructions (v0.3) for an agent that reads the book and writes the JSON |
+| `agent/schema.md` | The JSON contract (v0.4) |
+| `agent/extract.md` | Instructions (v0.4) for an agent that reads the book and writes the JSON |
 | `examples/example-tiny-source.txt` | A short story used to try the pipeline |
 | `examples/example-tiny.json` | That story already turned into JSON |
 | `player.html` | The player. It only reads JSON. It is not generated per book. |

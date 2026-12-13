@@ -1,4 +1,4 @@
-# Passage Extraction Prompt (v0.3, schema v0.3)
+# Passage Extraction Prompt (v0.4, schema v0.4)
 
 You are an extraction agent. Turn plain novel text into one JSON object that follows `schema.md`.
 
@@ -34,6 +34,7 @@ The reader has **never read the book** and may jump to any time step. Every even
 | location `name` | The text on a place node | Short, and the same every time. Write a place inside a larger place with the larger one first: "Castle – Great Hall". |
 | intermediate node `label` | The text on a transit node | Where it runs: "Road from forest to castle", not "Path". |
 | location `description` | Not shown | One short phrase, or `null`. Put context the reader needs into the first event at that place instead. |
+| location `parent` | Places inside the same place are drawn together around it | The `id` of the place this one is directly inside: a room → its house, a house → its village. Only when the text says so or the name makes it plain. `null` otherwise. |
 
 Write a summary, then check it by reading it alone. If a stranger would ask "who?" or "why?", fix it.
 
@@ -55,6 +56,7 @@ The targets are guides for keeping chunks alike, not quotas. A dense chapter can
 - Do not draw more than one edge between the same pair of nodes. Add an intermediate node instead.
 - If something happens at a named place, attach it to that place's location node.
 - Characters and locations are global. Reuse existing `id`s.
+- **Containment:** set `parent` only for "inside" or "part of" (a room in a house, a temple on a mountain), never for "near" or "next to". Point to the nearest container, not the one above it. If the container has a name but is not yet a location, add it as one, even if nothing happens there. Never make a loop.
 - Give every event an `order` (1, 2, 3…) for its place in time across the whole frame, not just within its node.
 - **Flashbacks and stories told in dialogue:** attach them to the place and moment where they are told, and say so: "Anna tells Ben that, years ago, she …". Do not move the timeline back in time.
 

@@ -2,7 +2,7 @@
   "meta": {
     "title": "The Short Journey (tiny example)",
     "language": "en",
-    "sourceNote": "Synthetic miniature story for schema validation – schema v0.3, prompt v0.3"
+    "sourceNote": "Synthetic miniature story for schema validation – schema v0.4, prompt v0.4"
   },
   "characters": [
     {
@@ -24,17 +24,20 @@
     {
       "id": "loc_village",
       "name": "Village",
-      "description": "Alice's home"
+      "description": "Alice's home",
+      "parent": null
     },
     {
       "id": "loc_forest",
       "name": "Dark Forest",
-      "description": null
+      "description": null,
+      "parent": null
     },
     {
       "id": "loc_castle",
       "name": "Castle",
-      "description": "Where Alice is heading"
+      "description": "Where Alice is heading",
+      "parent": null
     }
   ],
   "timeFrames": [
