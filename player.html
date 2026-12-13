@@ -684,7 +684,7 @@ function layoutLocationNodes(items, links) {
     })
   ];
   shelfPack(clusters);
-  springPack(clusters, links || new Map());
+  springPack(clusters, links || new Map(), relationList(items));
 }
 
 // Link each item to its parent item, ignoring unknown ids and any loop.
@@ -729,10 +729,21 @@ function layoutTree(node, childrenOf, outward = null) {
   const children = childrenOf.get(node) || [];
   const count = children.length;
   if (!count) return;
-  const angles = children.map((_, k) => {
+  const slots = children.map((_, k) => {
     if (outward === null || count >= 4) return (outward === null ? -Math.PI / 2 : outward) + (k / count) * Math.PI * 2;
     return outward + (k - (count - 1) / 2) * (Math.PI / 3);
   });
+  // A place the text puts on one side of its container goes there, and takes
+  // the nearest slot so the other places keep clear of it.
+  const told = children.map(child => relationAngle(child, node));
+  const free = slots.slice();
+  told.forEach(angle => {
+    if (angle === null) return;
+    const turn = a => Math.abs(Math.atan2(Math.sin(a - angle), Math.cos(a - angle)));
+    free.sort((a, b) => turn(a) - turn(b)).shift();
+  });
+  free.sort((a, b) => slots.indexOf(a) - slots.indexOf(b));
+  const angles = told.map(angle => angle !== null ? angle : free.shift());
   const placed = [node];
   children.forEach((child, k) => {
     layoutTree(child, childrenOf, angles[k]);
@@ -746,6 +757,45 @@ function layoutTree(node, childrenOf, outward = null) {
     members.forEach(member => { member.x += ux * distance; member.y += uy * distance; });
     placed.push(...members);
   });
+}
+
+// Where the text places one place against another. A relation on place A
+// {to: B, dir: 'N'} means A is north of B. Screen y grows downward.
+const COMPASS = { N: -90, NE: -45, E: 0, SE: 45, S: 90, SW: 135, W: 180, NW: -135 };
+// Extra space between the two groups' edges, beyond the usual gutter.
+const RELATION_GAP = { adjacent: 0, near: 120, far: 400, 'very-far': 900 };
+
+function compassAngle(dir) {
+  const deg = COMPASS[String(dir || '').toUpperCase()];
+  return deg === undefined ? null : deg * Math.PI / 180;
+}
+
+// Angle of item a seen from item b, if either one's relations say so.
+function relationAngle(a, b) {
+  for (const rel of a.relations || []) {
+    const angle = rel.to === b.refId ? compassAngle(rel.dir) : null;
+    if (angle !== null) return angle;
+  }
+  for (const rel of b.relations || []) {
+    const angle = rel.to === a.refId ? compassAngle(rel.dir) : null;
+    if (angle !== null) return angle + Math.PI;
+  }
+  return null;
+}
+
+// Every usable relation as {from, to, angle, gap}: `from` lies at `angle` from
+// `to`, `gap` extra apart. angle or gap is null when the text did not say.
+function relationList(items) {
+  const known = new Set(items.map(item => item.refId));
+  const list = [];
+  items.forEach(item => (item.relations || []).forEach(rel => {
+    if (!rel || !known.has(rel.to) || rel.to === item.refId) return;
+    const angle = compassAngle(rel.dir);
+    const gap = rel.distance in RELATION_GAP ? RELATION_GAP[rel.distance] : null;
+    if (angle === null && gap === null) return;
+    list.push({ from: item.refId, to: rel.to, angle, gap });
+  }));
+  return list;
 }
 
 // How often the story travels between each pair of places: in each time step,
@@ -792,7 +842,7 @@ function travelLinks() {
 // the trip), groups too close push apart, and a weak pull to the middle keeps
 // unlinked groups nearby. Starts from the row layout, so the result is the same
 // every time; with no travel at all the rows are kept.
-function springPack(clusters, links) {
+function springPack(clusters, links, relations = []) {
   if (clusters.length < 2) return;
   const bodies = clusters.map(cluster => {
     const box = clusterBounds(cluster.nodes);
@@ -812,7 +862,25 @@ function springPack(clusters, links) {
     if (!a || !b || a.body === b.body) return;
     springs.push({ a, b, strength: Math.log2(1 + count) });
   });
-  if (!springs.length) return;
+  // What the text says about direction and distance pulls a little harder
+  // than a single trip: the `from` place is drawn toward the spot at the
+  // stated angle and distance from the `to` place.
+  const told = [];
+  relations.forEach(rel => {
+    const a = where[rel.from], b = where[rel.to];
+    if (!a || !b || a.body === b.body) return;
+    told.push({ a, b, angle: rel.angle, gap: rel.gap, strength: 2 });
+  });
+  if (!springs.length && !told.length) return;
+  // Start each place the text gives a direction for on that side of the other
+  // one, since groups that push apart cannot pass through each other later.
+  told.forEach(({ a, b, angle, gap }) => {
+    if (angle === null) return;
+    const A = bodies[a.body], B = bodies[b.body];
+    const rest = a.r + b.r + CLUSTER_GUTTER + (gap || 0);
+    A.x = B.x + b.dx + Math.cos(angle) * rest - a.dx;
+    A.y = B.y + b.dy + Math.sin(angle) * rest - a.dy;
+  });
   const midX = bodies.reduce((sum, b) => sum + b.x, 0) / bodies.length;
   const midY = bodies.reduce((sum, b) => sum + b.y, 0) / bodies.length;
   const n = bodies.length;
@@ -830,6 +898,52 @@ function springPack(clusters, links) {
       fx[a.body] += f * dx / d; fy[a.body] += f * dy / d;
       fx[b.body] -= f * dx / d; fy[b.body] -= f * dy / d;
     });
+    told.forEach(({ a, b, angle, gap, strength }) => {
+      const A = bodies[a.body], B = bodies[b.body];
+      const ax = A.x + a.dx, ay = A.y + a.dy;
+      const bx = B.x + b.dx, by = B.y + b.dy;
+      const d = Math.hypot(ax - bx, ay - by) || 1;
+      const base = a.r + b.r + CLUSTER_GUTTER;
+      // No distance given: keep the current one (but not closer than touching).
+      const rest = gap === null ? Math.max(d, base) : base + gap;
+      // No direction given: keep the current one.
+      const ux = angle === null ? (ax - bx) / d : Math.cos(angle);
+      const uy = angle === null ? (ay - by) / d : Math.sin(angle);
+      const fxA = 0.08 * strength * (bx + ux * rest - ax);
+      const fyA = 0.08 * strength * (by + uy * rest - ay);
+      fx[a.body] += fxA; fy[a.body] += fyA;
+      fx[b.body] -= fxA; fy[b.body] -= fyA;
+    });
+    // A group sitting on the line between two linked places is pushed off it
+    // (and the line the other way), so the arrow need not cross it. This also
+    // lets one group get round another that stands between it and its partner.
+    // On big maps this runs every few rounds to save time.
+    if (n * (springs.length + told.length) < 15000 || round % 4 === 0) {
+      [...springs, ...told].forEach(({ a, b }) => {
+        const A = bodies[a.body], B = bodies[b.body];
+        const px = A.x + a.dx, py = A.y + a.dy;
+        const qx = B.x + b.dx, qy = B.y + b.dy;
+        const lx = qx - px, ly = qy - py;
+        const len2 = lx * lx + ly * ly;
+        if (!len2) return;
+        const len = Math.sqrt(len2);
+        bodies.forEach((C, c) => {
+          if (c === a.body || c === b.body) return;
+          const t = ((C.x - px) * lx + (C.y - py) * ly) / len2;
+          if (t <= 0 || t >= 1) return;
+          let nx = -ly / len, ny = lx / len; // unit normal to the line
+          let side = (C.x - px) * nx + (C.y - py) * ny;
+          if (side < 0) { nx = -nx; ny = -ny; side = -side; }
+          if (side === 0 && c % 2) { nx = -nx; ny = -ny; }
+          const reach = Math.abs(nx) * C.w / 2 + Math.abs(ny) * C.h / 2 + CLUSTER_GUTTER / 2;
+          if (side >= reach) return;
+          const push = 0.8 * (reach - side);
+          fx[c] += nx * push; fy[c] += ny * push;
+          fx[a.body] -= nx * push / 2; fy[a.body] -= ny * push / 2;
+          fx[b.body] -= nx * push / 2; fy[b.body] -= ny * push / 2;
+        });
+      });
+    }
     // Groups whose boxes (plus the gutter) overlap push apart along the shorter
     // way out, like pushApart but as a damped force so the whole map settles.
     for (let i = 0; i < n; i++) {
@@ -839,12 +953,23 @@ function springPack(clusters, links) {
         const penX = (A.w + B.w) / 2 + CLUSTER_GUTTER - Math.abs(dx);
         const penY = (A.h + B.h) / 2 + CLUSTER_GUTTER - Math.abs(dy);
         if (penX <= 0 || penY <= 0) continue;
+        // Two groups almost in line also slide sideways a little, so one can
+        // get round the other instead of being stuck behind it.
+        const parity = (i + j) % 2 ? 1 : -1;
         if (penX < penY) {
-          const sign = dx === 0 ? ((i + j) % 2 ? 1 : -1) : Math.sign(dx);
+          const sign = dx === 0 ? parity : Math.sign(dx);
           fx[i] -= sign * penX * 0.5; fx[j] += sign * penX * 0.5;
+          if (Math.abs(dy) < (A.h + B.h) / 4) {
+            const side = dy === 0 ? parity : Math.sign(dy);
+            fy[i] -= side * penX * 0.3; fy[j] += side * penX * 0.3;
+          }
         } else {
-          const sign = dy === 0 ? ((i + j) % 2 ? 1 : -1) : Math.sign(dy);
+          const sign = dy === 0 ? parity : Math.sign(dy);
           fy[i] -= sign * penY * 0.5; fy[j] += sign * penY * 0.5;
+          if (Math.abs(dx) < (A.w + B.w) / 4) {
+            const side = dx === 0 ? parity : Math.sign(dx);
+            fx[i] -= side * penY * 0.3; fx[j] += side * penY * 0.3;
+          }
         }
       }
     }
@@ -974,6 +1099,7 @@ function ensureLocationLayout() {
   if (locationXY) return;
   const catalogue = Object.fromEntries((data.locations || []).map(loc => [loc.id, loc.name]));
   const parents = Object.fromEntries((data.locations || []).map(loc => [loc.id, loc.parent || null]));
+  const relationsOf = Object.fromEntries((data.locations || []).map(loc => [loc.id, Array.isArray(loc.relations) ? loc.relations : []]));
   const items = [];
   const seen = new Set();
   data.timeFrames.forEach(frame => {
@@ -986,6 +1112,7 @@ function ensureLocationLayout() {
         name: catalogue[node.refId] || label,
         label,
         parent: parents[node.refId] || null,
+        relations: relationsOf[node.refId] || [],
         w: labelWidth(label),
         h: 44
       });
@@ -997,7 +1124,7 @@ function ensureLocationLayout() {
     if (!parent || seen.has(parent) || !(parent in catalogue)) continue;
     seen.add(parent);
     const label = catalogue[parent] || parent;
-    items.push({ refId: parent, name: label, label, parent: parents[parent] || null, w: labelWidth(label), h: 44 });
+    items.push({ refId: parent, name: label, label, parent: parents[parent] || null, relations: relationsOf[parent] || [], w: labelWidth(label), h: 44 });
   }
   layoutLocationNodes(items, travelLinks());
   locationXY = Object.fromEntries(items.map(item => [item.refId, item]));

@@ -1,4 +1,4 @@
-# Passage Graph Schema (v0.4)
+# Passage Graph Schema (v0.5)
 
 The JSON an agent produces from a novel, and the only thing the player reads.  
 All free-text fields stay in the language of the source text. How to write those fields for a reader who has not read the book is in `extract.md`.
@@ -38,12 +38,33 @@ Static catalogue of places.
   "id": "string",
   "name": "string",
   "description": "string | null  // not shown by the player",
-  "parent": "string | null  // id of the location this one is directly inside"
+  "parent": "string | null  // id of the location this one is directly inside",
+  "relations": [ Relation ]
 }
 ```
 
 - `parent` is optional. A room points to its house, a house to its village. The player draws places that share a top-level parent together, around it.
 - Point to the nearest container only, and never in a loop.
+- `relations` is optional. Leave it out or use `[]` when the text says nothing about where this place lies.
+
+### Relation
+
+Where the text puts this place compared with another one.
+
+```json
+{
+  "to": "string  // id of the other location",
+  "dir": "N | NE | E | SE | S | SW | W | NW | null  // this place lies <dir> of `to`",
+  "distance": "adjacent | near | far | very-far | null",
+  "quote": "string  // the words in the text this comes from"
+}
+```
+
+- At least one of `dir` and `distance` is set.
+- `{ "to": "loc_village", "dir": "N" }` on the forest means the forest is north of the village.
+- State each pair once, on either place. The player reads it both ways.
+- `distance` is rough: `adjacent` (next door, in sight), `near` (a short walk, within the day), `far` (days of travel), `very-far` (another country, weeks away).
+- The player uses relations as hints for where to draw places. They are not shown.
 
 ## TimeFrame
 
@@ -117,5 +138,6 @@ Many-to-many: an event lists the characters involved.
 
 - Every `refId` must exist in `locations`.
 - Every `parent` must be the id of another location.
+- Every relation `to` must be the id of another location.
 - Every edge `from`/`to` must match a node id in the same time frame.
 - Events appear only inside nodes.

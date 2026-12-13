@@ -2,7 +2,7 @@
   "meta": {
     "title": "The Short Journey (tiny example)",
     "language": "en",
-    "sourceNote": "Synthetic miniature story for schema validation – schema v0.4, prompt v0.4"
+    "sourceNote": "Synthetic miniature story for schema validation – schema v0.5, prompt v0.5"
   },
   "characters": [
     {
@@ -31,7 +31,10 @@
       "id": "loc_forest",
       "name": "Dark Forest",
       "description": null,
-      "parent": null
+      "parent": null,
+      "relations": [
+        { "to": "loc_village", "dir": "N", "distance": null, "quote": "took the northern path into the Dark Forest" }
+      ]
     },
     {
       "id": "loc_castle",
