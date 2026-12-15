@@ -20,6 +20,7 @@ The text is written for someone who has never read the book, and stays in the sa
 
 1. Open `player.html` in a browser.
 2. Drop a JSON file onto the page, or click and choose one. Start with `examples/example-tiny.json`.
+   Or open it by address: `player.html?src=books/my-book/book.json` (relative to `player.html`, or a full URL). This needs the files served over http, for example `python -m http.server` in this folder, then `http://localhost:8000/player.html?src=...`; browsers do not let a page opened from disk fetch files. Picture paths in a book opened this way are looked for next to the JSON first, then next to `player.html`. In a picked or dropped file they are relative to `player.html`.
 3. Change time with the timeline, the ‹ › buttons, or the arrow keys. The timeline runs down the left on a wide screen and along the bottom on a tall one (a phone).
 4. Each time step zooms to fit the places where something happens and opens the place with the first event. The open place is light brown.
 5. The event you are reading has a paper-coloured background in the panel. Its ‹ › buttons (or `,` and `.`) go to the previous or next event in story order, moving to the right place and on into the next time step.

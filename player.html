@@ -190,33 +190,72 @@ document.addEventListener('keydown', e => {
   else if (e.key === '0' || e.key === 'f') fitActive(true);
 });
 
+// Address of the loaded JSON when it came from ?src=, so pictures can be found
+// next to it. null for a picked or dropped file (the browser does not say where
+// that came from), and then pictures are looked up next to player.html.
+let dataBase = null;
+
 function loadFile(file) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = e => {
-    try {
-      data = JSON.parse(e.target.result);
-      if (!data.timeFrames || !data.characters) throw new Error('Invalid schema');
-      Object.keys(charMap).forEach(k => delete charMap[k]);
-      data.characters.forEach(c => charMap[c.id] = c);
-      locationXY = null;
-      involvement = computeInvolvement();
-      computePeople();
-      currentTf = 0;
-      view = null;
-      document.getElementById('title').textContent = data.meta?.title || 'Untitled';
-      document.getElementById('lang').textContent = data.meta?.language ? `(${data.meta.language})` : '';
-      dropzone.style.display = 'none';
-      app.style.display = 'flex';
-      console.log('[Passage] loaded', data.meta?.title, 'frames', data.timeFrames.length, 'locations', (data.locations || []).length);
-      renderTimeline();
-      showFrame(false);
-    } catch (err) {
-      console.error('[Passage] load failed', err);
-      alert('Could not load JSON: ' + err.message);
+    dataBase = null;
+    // A picked file replaces any ?src= book, so a reload should not bring that back.
+    if (new URLSearchParams(location.search).has('src')) {
+      const url = new URL(location.href);
+      url.searchParams.delete('src');
+      history.replaceState(null, '', url);
     }
+    loadText(e.target.result);
   };
   reader.readAsText(file);
+}
+
+// player.html?src=books/x/book.json loads that file (relative to the page).
+async function loadFromAddress(src) {
+  try {
+    const url = new URL(src, location.href);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+    const text = await response.text();
+    dataBase = response.url || url.href;
+    loadText(text);
+  } catch (err) {
+    console.error('[Passage] could not load', src, err);
+    const hint = location.protocol === 'file:'
+      ? '\n\nBrowsers do not let a page opened from disk fetch files. Serve the folder (for example: python -m http.server) and open it through http://, or pick the file instead.'
+      : '';
+    alert(`Could not load ${src}: ${err.message}${hint}`);
+  }
+}
+
+function loadText(text) {
+  try {
+    data = JSON.parse(text);
+    if (!data.timeFrames || !data.characters) throw new Error('Invalid schema');
+    Object.keys(charMap).forEach(k => delete charMap[k]);
+    data.characters.forEach(c => charMap[c.id] = c);
+    locationXY = null;
+    involvement = computeInvolvement();
+    computePeople();
+    currentTf = 0;
+    view = null;
+    document.getElementById('title').textContent = data.meta?.title || 'Untitled';
+    document.getElementById('lang').textContent = data.meta?.language ? `(${data.meta.language})` : '';
+    dropzone.style.display = 'none';
+    app.style.display = 'flex';
+    console.log('[Passage] loaded', data.meta?.title, 'frames', data.timeFrames.length, 'locations', (data.locations || []).length);
+    renderTimeline();
+    showFrame(false);
+  } catch (err) {
+    console.error('[Passage] load failed', err);
+    alert('Could not load JSON: ' + err.message);
+  }
+}
+
+{
+  const src = new URLSearchParams(location.search).get('src');
+  if (src) loadFromAddress(src);
 }
 
 function goToFrame(i, startAt = 'first') {
@@ -1711,7 +1750,16 @@ function avatarHtml(cid, size = '') {
   const p = person(cid);
   const initial = escapeHtml((Array.from(String(p.name || cid).trim())[0] || '?').toUpperCase());
   const src = safeImage(p.image);
-  const img = src ? `<img src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async">` : '';
+  // A relative path in a book loaded by address is looked for next to the
+  // JSON first, then next to player.html.
+  let first = src, fallback = '';
+  if (src && dataBase && !/^(data:|https?:\/\/)/i.test(src)) {
+    try {
+      first = new URL(src, dataBase).href;
+      if (first !== new URL(src, location.href).href) fallback = ` data-fallback="${escapeHtml(src)}"`;
+    } catch (err) { first = src; }
+  }
+  const img = src ? `<img src="${escapeHtml(first)}"${fallback} alt="" loading="lazy" decoding="async">` : '';
   return `<span class="avatar${size ? ' ' + size : ''}" style="--av:${personColor(cid)}" aria-hidden="true"><span class="initial">${initial}</span>${img}</span>`;
 }
 
@@ -1819,9 +1867,18 @@ personCard.addEventListener('mouseleave', hidePersonCardSoon);
 document.addEventListener('pointerdown', e => {
   if (personCardChip && !e.target.closest('#person-card, .person')) hidePersonCard();
 });
-// A picture that cannot be loaded is removed, uncovering the letter beneath.
+// A picture that cannot be loaded tries its other place, if it has one, and is
+// otherwise removed, uncovering the letter beneath.
 document.addEventListener('error', e => {
-  if (e.target.tagName === 'IMG' && e.target.parentElement?.classList.contains('avatar')) e.target.remove();
+  const img = e.target;
+  if (img.tagName !== 'IMG' || !img.parentElement?.classList.contains('avatar')) return;
+  if (img.dataset.fallback) {
+    const next = img.dataset.fallback;
+    delete img.dataset.fallback;
+    img.src = next;
+  } else {
+    img.remove();
+  }
 }, true);
 
 function eventHtml(entry, pos) {
