@@ -67,6 +67,23 @@
   .event-nav button { width: 44px; height: 32px; border: none; border-radius: 8px; background: var(--sel-accent); color: #fff; cursor: pointer; font-size: 20px; line-height: 1; }
   .event-nav button:disabled { background: #e2e8f0; color: #94a3b8; cursor: default; }
   .chars { font-size: 0.85em; color: #64748b; margin-top: 4px; }
+  .people { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
+  .people.folded .person.extra { display: none; }
+  .person, .people-more { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px 2px 2px; border: 1px solid #e2e8f0; border-radius: 999px; background: rgba(255,255,255,.7); color: #475569; font: inherit; font-size: 0.85em; cursor: pointer; }
+  .person:hover, .people-more:hover { border-color: var(--sel-accent); }
+  .person-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .people-more { padding: 2px 9px; font-weight: 600; }
+  .avatar { position: relative; flex: none; width: 22px; height: 22px; border-radius: 50%; overflow: hidden; background: var(--av, #94a3b8); color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; line-height: 1; }
+  .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #fff; }
+  .avatar.large { width: 48px; height: 48px; font-size: 20px; }
+  .event:not(.current) .person, .event:not(.current) .people-more { color: #a3a9b3; }
+  .event:not(.current) .avatar { opacity: .5; }
+  #person-card { position: fixed; z-index: 10; display: none; width: max-content; max-width: min(280px, calc(100vw - 16px)); padding: 12px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.2); color: #1e293b; font-size: 14px; }
+  .person-card-head { display: flex; align-items: center; gap: 10px; }
+  .person-card-name { font-weight: 700; font-size: 1.05em; }
+  .person-card-aliases { color: #64748b; font-size: 0.85em; margin-top: 2px; }
+  .person-card-desc { margin-top: 8px; }
+  .person-card-stats { margin-top: 8px; color: #64748b; font-size: 0.85em; }
   .detail { color: #334155; }
   /* Other events in the panel stay readable but step back from the current one. */
   .event:not(.current), .event:not(.current) .detail, .event:not(.current) .chars { color: #a3a9b3; }
@@ -184,6 +201,7 @@ function loadFile(file) {
       data.characters.forEach(c => charMap[c.id] = c);
       locationXY = null;
       involvement = computeInvolvement();
+      computePeople();
       currentTf = 0;
       view = null;
       document.getElementById('title').textContent = data.meta?.title || 'Untitled';
@@ -1614,6 +1632,7 @@ function markTimeline() {
 }
 
 function hideFlyouts() {
+  hidePersonCard();
   const fly = document.getElementById('flyout');
   fly.style.display = 'none';
   fly.innerHTML = '';
@@ -1628,13 +1647,190 @@ function numberedSummary(entry) {
   return `${escapeHtml(order)}. ${escapeHtml(entry.ev.summary || '')}`;
 }
 
+// ---- People -------------------------------------------------------------
+
+// For each character, the time step of every event they are in (in story
+// order) and the position of their first event in the whole story.
+let personSteps = {};
+let personFirst = {};
+
+function computePeople() {
+  personSteps = {};
+  personFirst = {};
+  let seq = 0;
+  data.timeFrames.forEach((tf, i) => {
+    listFrameEvents(tf).forEach(entry => {
+      new Set(entry.ev.characterIds || []).forEach(cid => {
+        (personSteps[cid] = personSteps[cid] || []).push(i);
+        if (!(cid in personFirst)) personFirst[cid] = seq;
+      });
+      seq++;
+    });
+  });
+}
+
+// Events a character is in up to and including time step `step`. Only
+// counting what the reader has reached keeps the ranking free of spoilers.
+function eventsSoFar(cid, step) {
+  const list = personSteps[cid] || [];
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid] <= step) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+
+function person(cid) {
+  return charMap[cid] || { id: cid, name: String(cid) };
+}
+
+// Most-seen people so far first, then whoever appeared first in the story.
+function rankPeople(ids, step) {
+  return [...new Set(ids || [])]
+    .map((cid, index) => ({ cid, index, count: eventsSoFar(cid, step), first: personFirst[cid] ?? Infinity }))
+    .sort((a, b) => (b.count - a.count) || (a.first - b.first) || (a.index - b.index))
+    .map(item => item.cid);
+}
+
+// Only web, embedded and relative images; nothing that runs as script.
+function safeImage(src) {
+  if (typeof src !== 'string' || !src.trim()) return null;
+  const value = src.trim();
+  if (/^data:image\//i.test(value) || /^https?:\/\//i.test(value)) return value;
+  return /^[a-z][a-z0-9+.-]*:/i.test(value) ? null : value;
+}
+
+function personColor(cid) {
+  // FNV-1a, so ids that differ by one letter still get far-apart colours.
+  let hash = 2166136261;
+  for (const ch of String(cid)) hash = Math.imul(hash ^ ch.codePointAt(0), 16777619) >>> 0;
+  return `hsl(${Math.floor(((hash * 0.6180339887) % 1) * 360)} 38% 46%)`;
+}
+
+// A round picture, or the first letter of the name on a colour of its own.
+// If the picture fails to load, the letter shows instead.
+function avatarHtml(cid, size = '') {
+  const p = person(cid);
+  const initial = escapeHtml((Array.from(String(p.name || cid).trim())[0] || '?').toUpperCase());
+  const src = safeImage(p.image);
+  const img = src ? `<img src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async">` : '';
+  return `<span class="avatar${size ? ' ' + size : ''}" style="--av:${personColor(cid)}" aria-hidden="true"><span class="initial">${initial}</span>${img}</span>`;
+}
+
+const PEOPLE_SHOWN = 4; // more than one past this folds into "+N"
+
+function peopleHtml(ids, step) {
+  const ranked = rankPeople(ids, step);
+  if (!ranked.length) return '';
+  const fold = ranked.length > PEOPLE_SHOWN + 1;
+  const chips = ranked.map((cid, index) => {
+    const hidden = fold && index >= PEOPLE_SHOWN ? ' extra' : '';
+    return `<button type="button" class="person${hidden}" data-cid="${escapeHtml(cid)}">${avatarHtml(cid)}<span class="person-name">${escapeHtml(person(cid).name || cid)}</span></button>`;
+  }).join('');
+  const rest = ranked.slice(PEOPLE_SHOWN);
+  const more = fold
+    ? `<button type="button" class="people-more" title="${escapeHtml(rest.map(cid => person(cid).name || cid).join(', '))}">+${rest.length}</button>`
+    : '';
+  return `<div class="people${fold ? ' folded' : ''}">${chips}${more}</div>`;
+}
+
+function personCardHtml(cid) {
+  const p = person(cid);
+  const step = Math.max(currentTf, 0);
+  const count = eventsSoFar(cid, step);
+  const steps = new Set((personSteps[cid] || []).filter(i => i <= step)).size;
+  const firstStep = (personSteps[cid] || [])[0];
+  const aliases = (Array.isArray(p.aliases) ? p.aliases : []).filter(Boolean);
+  let html = `<div class="person-card-head">${avatarHtml(cid, 'large')}<div><div class="person-card-name">${escapeHtml(p.name || cid)}</div>`;
+  if (aliases.length) html += `<div class="person-card-aliases">Also called ${escapeHtml(aliases.join(', '))}</div>`;
+  html += '</div></div>';
+  if (p.description) html += `<div class="person-card-desc">${escapeHtml(p.description)}</div>`;
+  if (count) {
+    html += `<div class="person-card-stats">In ${count} event${count === 1 ? '' : 's'} across ${steps} time step${steps === 1 ? '' : 's'} so far`
+      + (firstStep !== undefined ? ` · first seen in step ${firstStep + 1}` : '') + '</div>';
+  }
+  return html;
+}
+
+// One card for the whole page: it opens on hover (with a mouse) or tap, next
+// to the chip, and stays open while tapped open or while the pointer is on it.
+const personCard = document.createElement('div');
+personCard.id = 'person-card';
+personCard.setAttribute('role', 'tooltip');
+document.body.appendChild(personCard);
+let personCardChip = null;
+let personCardPinned = false;
+let personCardTimer = 0;
+const canHover = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+function showPersonCard(chip, pinned) {
+  clearTimeout(personCardTimer);
+  personCardChip = chip;
+  personCardPinned = pinned;
+  personCard.innerHTML = personCardHtml(chip.dataset.cid);
+  personCard.style.display = 'block';
+  const rect = chip.getBoundingClientRect();
+  const card = personCard.getBoundingClientRect();
+  const margin = 8;
+  let left = Math.min(Math.max(margin, rect.left), window.innerWidth - card.width - margin);
+  let top = rect.bottom + 6;
+  if (top + card.height > window.innerHeight - margin) top = Math.max(margin, rect.top - card.height - 6);
+  personCard.style.left = `${left}px`;
+  personCard.style.top = `${top}px`;
+}
+
+function hidePersonCard() {
+  clearTimeout(personCardTimer);
+  personCard.style.display = 'none';
+  personCardChip = null;
+  personCardPinned = false;
+}
+
+function hidePersonCardSoon() {
+  if (personCardPinned) return;
+  clearTimeout(personCardTimer);
+  personCardTimer = setTimeout(hidePersonCard, 150);
+}
+
+const flyoutEl = document.getElementById('flyout');
+flyoutEl.addEventListener('click', e => {
+  const more = e.target.closest('.people-more');
+  if (more) {
+    more.parentElement.classList.remove('folded');
+    more.remove();
+    return;
+  }
+  const chip = e.target.closest('.person');
+  if (!chip) return;
+  if (personCardChip === chip && personCardPinned) hidePersonCard();
+  else showPersonCard(chip, true);
+});
+flyoutEl.addEventListener('mouseover', e => {
+  if (!canHover.matches || personCardPinned) return;
+  const chip = e.target.closest('.person');
+  if (chip && chip !== personCardChip) showPersonCard(chip, false);
+  else if (chip) clearTimeout(personCardTimer);
+});
+flyoutEl.addEventListener('mouseout', e => {
+  const chip = e.target.closest('.person');
+  if (chip && !chip.contains(e.relatedTarget)) hidePersonCardSoon();
+});
+flyoutEl.addEventListener('scroll', () => { if (personCardChip) hidePersonCard(); });
+personCard.addEventListener('mouseenter', () => clearTimeout(personCardTimer));
+personCard.addEventListener('mouseleave', hidePersonCardSoon);
+document.addEventListener('pointerdown', e => {
+  if (personCardChip && !e.target.closest('#person-card, .person')) hidePersonCard();
+});
+// A picture that cannot be loaded is removed, uncovering the letter beneath.
+document.addEventListener('error', e => {
+  if (e.target.tagName === 'IMG' && e.target.parentElement?.classList.contains('avatar')) e.target.remove();
+}, true);
+
 function eventHtml(entry, pos) {
   const ev = entry.ev;
   const current = pos === currentEventPos;
-  const names = (ev.characterIds || []).map(cid => charMap[cid]?.name || cid).join(', ');
+  const people = peopleHtml(ev.characterIds, currentTf);
   let html = `<div class="event${current ? ' current' : ''}" data-pos="${pos}"><strong>${numberedSummary(entry)}</strong>`;
   if (ev.detail) html += `<br><span class="detail">${escapeHtml(ev.detail)}</span>`;
-  if (names) html += `<div class="chars">${escapeHtml(names)}</div>`;
+  html += people;
   if (ev.timeHint) html += `<div class="chars">${escapeHtml(ev.timeHint)}</div>`;
   if (current) {
     html += '<div class="event-nav">'
@@ -1656,6 +1852,7 @@ function openFlyout(nodeId, options = {}) {
   const body = here.length
     ? here.map(item => eventHtml(item.entry, item.pos)).join('')
     : '<p style="color:#64748b">No events in this time frame</p>';
+  hidePersonCard();
   fly.innerHTML = `<div class="flyout-card"><button type="button" class="flyout-close" aria-label="Close">×</button><h3>${title}</h3>${body}</div>`;
   fly.querySelector('.flyout-close').onclick = hideFlyouts;
   const prev = fly.querySelector('.event-prev');

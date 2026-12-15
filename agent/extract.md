@@ -1,4 +1,4 @@
-# Passage Extraction Prompt (v0.5, schema v0.5)
+# Passage Extraction Prompt (v0.6, schema v0.6)
 
 You are an extraction agent. Turn plain novel text into one JSON object that follows `schema.md`.
 
@@ -29,6 +29,8 @@ The reader has **never read the book** and may jump to any time step. Every even
 | event `detail` | The text under the heading | 1–3 sentences of context, motivation and consequence. Do not repeat the summary or list the people again. `null` only when there is truly nothing to add. |
 | event `characterIds` | The line of people | Every named character who takes part. Include someone who is only spoken to or about when they matter to the event. |
 | event `timeHint` | A small grey line | Time relative to what came before: "the next morning", "three years later", "that same night". `null` if the text gives nothing. |
+| character `description` | A small card when the reader hovers over or taps the person | Who they are in a few words, from what the text says when they first appear: "a soldier on leave". Never anything that happens later. `null` if the text says nothing. Do not change it in later chunks. |
+| character `image` | The person's picture | Always `null`. Pictures are added by the user. |
 | frame `label` | A button on the timeline | `<when> – <what>`, about 30 characters, different from every other label. It is the reader's main way to find their place. |
 | frame `summary` | A tooltip on the timeline button | One sentence on where the story stands at this step. |
 | location `name` | The text on a place node | Short, and the same every time. Write a place inside a larger place with the larger one first: "Castle – Great Hall". |

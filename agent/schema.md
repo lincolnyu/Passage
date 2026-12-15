@@ -1,4 +1,4 @@
-# Passage Graph Schema (v0.5)
+# Passage Graph Schema (v0.6)
 
 The JSON an agent produces from a novel, and the only thing the player reads.  
 All free-text fields stay in the language of the source text. How to write those fields for a reader who has not read the book is in `extract.md`.
@@ -25,9 +25,14 @@ All free-text fields stay in the language of the source text. How to write those
   "id": "string (stable, unique)",
   "name": "string",
   "aliases": ["string"],
-  "image": "string | null  // user-supplied URL or null"
+  "description": "string | null  // optional: who they are, in a few words",
+  "image": "string | null  // added by the user, not the agent"
 }
 ```
+
+- The player shows each person in an event as a chip: a round picture and the name. Hovering over a chip (or tapping it) opens a small card with the name, aliases and `description`.
+- `description` is one short phrase, written from what the text says when the character first appears. Nothing that happens later, since the reader may be at any step.
+- `image` is an `https://` URL or an embedded `data:image/...` URI. Keep embedded pictures small (about 64–128 px square), as they add to the file size. Without one, or when it fails to load, the player shows the first letter of the name instead.
 
 ## Location
 

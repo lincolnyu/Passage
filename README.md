@@ -10,8 +10,8 @@ The text is written for someone who has never read the book, and stays in the sa
 
 | File | What it is |
 | --- | --- |
-| `agent/schema.md` | The JSON contract (v0.5) |
-| `agent/extract.md` | Instructions (v0.5) for an agent that reads the book and writes the JSON |
+| `agent/schema.md` | The JSON contract (v0.6) |
+| `agent/extract.md` | Instructions (v0.6) for an agent that reads the book and writes the JSON |
 | `examples/example-tiny-source.txt` | A short story used to try the pipeline |
 | `examples/example-tiny.json` | That story already turned into JSON |
 | `player.html` | The player. It only reads JSON. It is not generated per book. |
@@ -21,10 +21,11 @@ The text is written for someone who has never read the book, and stays in the sa
 1. Open `player.html` in a browser.
 2. Drop a JSON file onto the page, or click and choose one. Start with `examples/example-tiny.json`.
 3. Change time with the timeline, the ‹ › buttons, or the arrow keys. The timeline runs down the left on a wide screen and along the bottom on a tall one (a phone).
-4. Each time step zooms to fit the places where something happens and opens the place with the first event. The open place is pink.
-5. The event you are reading is shaded pink in the panel. Its ‹ › buttons (or `,` and `.`) go to the previous or next event in story order, moving to the right place and on into the next time step.
+4. Each time step zooms to fit the places where something happens and opens the place with the first event. The open place is light brown.
+5. The event you are reading has a paper-coloured background in the panel. Its ‹ › buttons (or `,` and `.`) go to the previous or next event in story order, moving to the right place and on into the next time step.
 6. Click any place or transit node to open its events; its first event becomes the one you are reading. After you click a place, the timeline marks the other steps it is in: a solid dot where something happens there, a hollow dot where the story only travels to or from it. Drag to pan. Scroll or pinch to zoom. The ⤢ button (or `0`) fits the active places again, and `Esc` closes the panel.
 7. **All places** (top of the timeline, or `Home`) shows every place at once. The darker the blue, the more time steps have events there, and the badge gives the number. Click a place to list every step it is in, then click a step or an event to go there.
+8. Each event lists its people as chips: a picture (or the first letter of the name) and the name. The people seen most so far come first. When there are more than five, the rest fold into "+N"; click it to show them all. Hover over a person, or tap them, for a card with their aliases, a short description, and how often they have appeared so far.
 
 No install and no build. The page is one file.
 

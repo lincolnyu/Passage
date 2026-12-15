@@ -2,7 +2,7 @@
   "meta": {
     "title": "The Short Journey (tiny example)",
     "language": "en",
-    "sourceNote": "Synthetic miniature story for schema validation – schema v0.5, prompt v0.5"
+    "sourceNote": "Synthetic miniature story for schema validation – schema v0.6, prompt v0.6"
   },
   "characters": [
     {
@@ -11,12 +11,14 @@
       "aliases": [
         "Ali"
       ],
+      "description": "A woman who sets out from the village",
       "image": null
     },
     {
       "id": "c_bob",
       "name": "Bob",
       "aliases": [],
+      "description": "A traveller Alice meets in the Dark Forest",
       "image": null
     }
   ],
