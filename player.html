@@ -83,7 +83,13 @@
   .person-card-name { font-weight: 700; font-size: 1.05em; }
   .person-card-aliases { color: #64748b; font-size: 0.85em; margin-top: 2px; }
   .person-card-desc { margin-top: 8px; }
-  .person-card-stats { margin-top: 8px; color: #64748b; font-size: 0.85em; }
+  .person-card-nav { display: flex; gap: 6px; margin-top: 10px; }
+  .person-card-link { flex: 1; min-width: 0; padding: 5px 6px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; color: #1e293b; font: inherit; font-size: 0.85em; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .person-card-link:not(:disabled):hover { border-color: var(--sel-accent); background: var(--reading); }
+  .person-card-link:disabled { color: #b6bcc6; cursor: default; }
+  .person-card-step { display: block; color: #64748b; font-size: 0.85em; font-weight: 400; margin-top: 1px; }
+  .person-card-link:disabled .person-card-step { color: #cbd5e1; }
+  .person-card-here { margin-top: 6px; color: #64748b; font-size: 0.85em; }
   .detail { color: #334155; }
   /* Other events in the panel stay readable but step back from the current one. */
   .event:not(.current), .event:not(.current) .detail, .event:not(.current) .chars { color: #a3a9b3; }
@@ -1688,32 +1694,32 @@ function numberedSummary(entry) {
 
 // ---- People -------------------------------------------------------------
 
-// For each character, the time step of every event they are in (in story
-// order) and the position of their first event in the whole story.
-let personSteps = {};
-let personFirst = {};
+// Every event in story order gets a number (its place across the whole
+// story). For each character, the events they are in, in that order.
+let eventSeq = new Map();   // event object -> number
+let personEvents = {};      // character id -> [{ seq, step, ev }]
 
 function computePeople() {
-  personSteps = {};
-  personFirst = {};
+  eventSeq = new Map();
+  personEvents = {};
   let seq = 0;
-  data.timeFrames.forEach((tf, i) => {
+  data.timeFrames.forEach((tf, step) => {
     listFrameEvents(tf).forEach(entry => {
+      eventSeq.set(entry.ev, seq);
       new Set(entry.ev.characterIds || []).forEach(cid => {
-        (personSteps[cid] = personSteps[cid] || []).push(i);
-        if (!(cid in personFirst)) personFirst[cid] = seq;
+        (personEvents[cid] = personEvents[cid] || []).push({ seq, step, ev: entry.ev });
       });
       seq++;
     });
   });
 }
 
-// Events a character is in up to and including time step `step`. Only
-// counting what the reader has reached keeps the ranking free of spoilers.
-function eventsSoFar(cid, step) {
-  const list = personSteps[cid] || [];
+// How many events a character is in up to and including event number `seq`.
+// Only counting what the reader has reached keeps the order free of spoilers.
+function appearancesUpTo(cid, seq) {
+  const list = personEvents[cid] || [];
   let lo = 0, hi = list.length;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid] <= step) lo = mid + 1; else hi = mid; }
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid].seq <= seq) lo = mid + 1; else hi = mid; }
   return lo;
 }
 
@@ -1722,9 +1728,9 @@ function person(cid) {
 }
 
 // Most-seen people so far first, then whoever appeared first in the story.
-function rankPeople(ids, step) {
+function rankPeople(ids, seq) {
   return [...new Set(ids || [])]
-    .map((cid, index) => ({ cid, index, count: eventsSoFar(cid, step), first: personFirst[cid] ?? Infinity }))
+    .map((cid, index) => ({ cid, index, count: appearancesUpTo(cid, seq), first: personEvents[cid]?.[0]?.seq ?? Infinity }))
     .sort((a, b) => (b.count - a.count) || (a.first - b.first) || (a.index - b.index))
     .map(item => item.cid);
 }
@@ -1765,8 +1771,9 @@ function avatarHtml(cid, size = '') {
 
 const PEOPLE_SHOWN = 4; // more than one past this folds into "+N"
 
-function peopleHtml(ids, step) {
-  const ranked = rankPeople(ids, step);
+function peopleHtml(ev) {
+  const seq = eventSeq.has(ev) ? eventSeq.get(ev) : Infinity;
+  const ranked = rankPeople(ev.characterIds, seq);
   if (!ranked.length) return '';
   const fold = ranked.length > PEOPLE_SHOWN + 1;
   const chips = ranked.map((cid, index) => {
@@ -1777,23 +1784,39 @@ function peopleHtml(ids, step) {
   const more = fold
     ? `<button type="button" class="people-more" title="${escapeHtml(rest.map(cid => person(cid).name || cid).join(', '))}">+${rest.length}</button>`
     : '';
-  return `<div class="people${fold ? ' folded' : ''}">${chips}${more}</div>`;
+  return `<div class="people${fold ? ' folded' : ''}" data-seq="${seq}">${chips}${more}</div>`;
 }
 
-function personCardHtml(cid) {
+// One of the First / Previous / Next buttons: the step it goes to, or
+// greyed out when there is no such appearance.
+function appearanceButton(label, item, cid) {
+  if (!item) return `<button type="button" class="person-card-link" disabled>${label}<span class="person-card-step">—</span></button>`;
+  const tf = data.timeFrames[item.step];
+  const title = `Step ${item.step + 1} · ${tf.label || `Frame ${item.step + 1}`}`;
+  return `<button type="button" class="person-card-link" data-seq="${item.seq}" data-cid="${escapeHtml(cid)}" title="${escapeHtml(title)}">`
+    + `${label}<span class="person-card-step">Step ${item.step + 1}</span></button>`;
+}
+
+// `seq` is the event the chip belongs to. The buttons go to the character's
+// first event, and to their events just before and just after this one.
+function personCardHtml(cid, seq) {
   const p = person(cid);
-  const step = Math.max(currentTf, 0);
-  const count = eventsSoFar(cid, step);
-  const steps = new Set((personSteps[cid] || []).filter(i => i <= step)).size;
-  const firstStep = (personSteps[cid] || [])[0];
+  const list = personEvents[cid] || [];
+  const first = list[0];
+  const previous = [...list].reverse().find(item => item.seq < seq);
+  const next = list.find(item => item.seq > seq);
   const aliases = (Array.isArray(p.aliases) ? p.aliases : []).filter(Boolean);
   let html = `<div class="person-card-head">${avatarHtml(cid, 'large')}<div><div class="person-card-name">${escapeHtml(p.name || cid)}</div>`;
   if (aliases.length) html += `<div class="person-card-aliases">Also called ${escapeHtml(aliases.join(', '))}</div>`;
   html += '</div></div>';
   if (p.description) html += `<div class="person-card-desc">${escapeHtml(p.description)}</div>`;
-  if (count) {
-    html += `<div class="person-card-stats">In ${count} event${count === 1 ? '' : 's'} across ${steps} time step${steps === 1 ? '' : 's'} so far`
-      + (firstStep !== undefined ? ` · first seen in step ${firstStep + 1}` : '') + '</div>';
+  if (list.length) {
+    html += '<div class="person-card-nav">'
+      + appearanceButton('First', first && first.seq !== seq ? first : null, cid)
+      + appearanceButton('‹ Previous', previous, cid)
+      + appearanceButton('Next ›', next, cid)
+      + '</div>';
+    if (first && first.seq === seq) html += '<div class="person-card-here">First appearance</div>';
   }
   return html;
 }
@@ -1813,7 +1836,7 @@ function showPersonCard(chip, pinned) {
   clearTimeout(personCardTimer);
   personCardChip = chip;
   personCardPinned = pinned;
-  personCard.innerHTML = personCardHtml(chip.dataset.cid);
+  personCard.innerHTML = personCardHtml(chip.dataset.cid, Number(chip.closest('.people')?.dataset.seq ?? Infinity));
   personCard.style.display = 'block';
   const rect = chip.getBoundingClientRect();
   const card = personCard.getBoundingClientRect();
@@ -1862,6 +1885,34 @@ flyoutEl.addEventListener('mouseout', e => {
   if (chip && !chip.contains(e.relatedTarget)) hidePersonCardSoon();
 });
 flyoutEl.addEventListener('scroll', () => { if (personCardChip) hidePersonCard(); });
+// Go to one of a character's events, make it the one being read, and open
+// the character's card again on their chip there.
+function goToAppearance(cid, seq) {
+  const item = (personEvents[cid] || []).find(entry => entry.seq === seq);
+  if (!item) return;
+  hidePersonCard();
+  if (item.step !== currentTf) {
+    goToFrame(item.step, { ev: item.ev });
+  } else {
+    const pos = frameEvents.findIndex(entry => entry.ev === item.ev);
+    if (pos >= 0) openFlyout(frameEvents[pos].nodeId, { eventPos: pos, reveal: true });
+  }
+  const current = flyoutEl.querySelector('.event.current');
+  const chip = current && [...current.querySelectorAll('.person')].find(el => el.dataset.cid === cid);
+  if (!chip) return;
+  const people = chip.closest('.people');
+  if (people.classList.contains('folded')) {
+    people.classList.remove('folded');
+    people.querySelector('.people-more')?.remove();
+  }
+  chip.scrollIntoView({ block: 'nearest' });
+  // After the panel has finished scrolling, which would otherwise close the card.
+  setTimeout(() => { if (chip.isConnected) showPersonCard(chip, true); }, 80);
+}
+personCard.addEventListener('click', e => {
+  const link = e.target.closest('.person-card-link[data-seq]');
+  if (link) goToAppearance(link.dataset.cid, Number(link.dataset.seq));
+});
 personCard.addEventListener('mouseenter', () => clearTimeout(personCardTimer));
 personCard.addEventListener('mouseleave', hidePersonCardSoon);
 document.addEventListener('pointerdown', e => {
@@ -1884,7 +1935,7 @@ document.addEventListener('error', e => {
 function eventHtml(entry, pos) {
   const ev = entry.ev;
   const current = pos === currentEventPos;
-  const people = peopleHtml(ev.characterIds, currentTf);
+  const people = peopleHtml(ev);
   let html = `<div class="event${current ? ' current' : ''}" data-pos="${pos}"><strong>${numberedSummary(entry)}</strong>`;
   if (ev.detail) html += `<br><span class="detail">${escapeHtml(ev.detail)}</span>`;
   html += people;
